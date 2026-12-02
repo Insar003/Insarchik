@@ -1,0 +1,2548 @@
+<!DOCTYPE html>
+<html lang="ru" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#07070a" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>Insarchik — Анти-календарь дедлайнов</title>
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png" />
+  <link rel="apple-touch-icon" href="./icon-192.png" />
+
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/dist/confetti.browser.min.js"></script>
+
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'Roboto', 'sans-serif'],
+            mono: ['JetBrains Mono', 'ui-monospace', 'SFMono-Regular', 'Menlo', 'monospace']
+          }
+        }
+      }
+    };
+  </script>
+
+  <style>
+    :root {
+      --bg-primary: #07070a;
+      --bg-card: #111116;
+      --bg-card-hover: #17171f;
+      --bg-elevated: #1b1b24;
+      --border-subtle: rgba(255, 255, 255, 0.08);
+      --border-strong: rgba(255, 255, 255, 0.16);
+      --text-primary: #f5f5f7;
+      --text-secondary: #8e8e98;
+      --text-muted: #5a5a64;
+      --accent: #6366f1;
+      --accent-glow: rgba(99, 102, 241, 0.25);
+    }
+
+    html.light {
+      --bg-primary: #f4f5f7;
+      --bg-card: #ffffff;
+      --bg-card-hover: #f9fafb;
+      --bg-elevated: #eef0f4;
+      --border-subtle: rgba(15, 23, 42, 0.08);
+      --border-strong: rgba(15, 23, 42, 0.16);
+      --text-primary: #0f172a;
+      --text-secondary: #475569;
+      --text-muted: #94a3b8;
+      --accent: #4f46e5;
+      --accent-glow: rgba(79, 70, 229, 0.16);
+    }
+
+    * {
+      -webkit-tap-highlight-color: transparent;
+      box-sizing: border-box;
+    }
+
+    html {
+      margin: 0;
+      padding: 0;
+      background-color: var(--bg-primary);
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+      touch-action: pan-y;
+    }
+
+    body {
+      margin: 0;
+      padding: 0;
+      background-color: var(--bg-primary);
+      color: var(--text-primary);
+      font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      min-height: 100dvh;
+      overflow-x: clip;
+      touch-action: pan-y;
+    }
+
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+
+    .surface-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border-subtle);
+      transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.2s ease, background-color 0.2s ease;
+    }
+
+    button.surface-card:active {
+      transform: scale(0.985);
+    }
+
+    .sheet-panel > form,
+    .sheet-panel > div.overflow-y-auto {
+      -webkit-overflow-scrolling: touch;
+      touch-action: pan-y;
+      overscroll-behavior: contain;
+    }
+
+    .surface-elevated {
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-subtle);
+    }
+
+    .glass-nav {
+      background: rgba(12, 12, 17, 0.86);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      border-top: 1px solid var(--border-subtle);
+    }
+
+    html.light .glass-nav {
+      background: rgba(255, 255, 255, 0.90);
+    }
+
+    .sheet-backdrop {
+      background: rgba(0, 0, 0, 0.68);
+      backdrop-filter: blur(6px);
+      -webkit-backdrop-filter: blur(6px);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.24s ease;
+    }
+
+    .sheet-backdrop.open {
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    .sheet-panel {
+      transform: translateY(100%);
+      transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+      background: var(--bg-card);
+      border-top: 1px solid var(--border-strong);
+    }
+
+    .sheet-backdrop.open .sheet-panel {
+      transform: translateY(0);
+    }
+
+    @media (min-width: 640px) {
+      .sheet-panel {
+        border: 1px solid var(--border-strong);
+        border-radius: 24px;
+        transform: translateY(24px) scale(0.97);
+        opacity: 0;
+        transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease;
+      }
+      .sheet-backdrop.open .sheet-panel {
+        transform: translateY(0) scale(1);
+        opacity: 1;
+      }
+    }
+
+    @keyframes pulseSoft {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.45; transform: scale(0.88); }
+    }
+
+    .pulse-dot {
+      animation: pulseSoft 1.8s ease-in-out infinite;
+    }
+
+    .urgency-critical {
+      --urg-color: #ff453a;
+      --urg-bg: rgba(255, 69, 58, 0.12);
+      --urg-border: rgba(255, 69, 58, 0.34);
+    }
+
+    .urgency-warning {
+      --urg-color: #ff9f0a;
+      --urg-bg: rgba(255, 159, 10, 0.12);
+      --urg-border: rgba(255, 159, 10, 0.30);
+    }
+
+    .urgency-calm {
+      --urg-color: #30d158;
+      --urg-bg: rgba(48, 209, 88, 0.11);
+      --urg-border: rgba(48, 209, 88, 0.28);
+    }
+
+    .urgency-overdue {
+      --urg-color: #ff2d55;
+      --urg-bg: rgba(255, 45, 85, 0.16);
+      --urg-border: rgba(255, 45, 85, 0.45);
+    }
+
+    .hero-glow-critical {
+      box-shadow: 0 0 60px -20px rgba(255, 69, 58, 0.35);
+      border-color: rgba(255, 69, 58, 0.32) !important;
+    }
+
+    .hero-glow-warning {
+      box-shadow: 0 0 60px -20px rgba(255, 159, 10, 0.28);
+      border-color: rgba(255, 159, 10, 0.28) !important;
+    }
+
+    .hero-glow-calm {
+      box-shadow: 0 0 60px -20px rgba(99, 102, 241, 0.25);
+      border-color: rgba(99, 102, 241, 0.28) !important;
+    }
+
+    .hero-glow-overdue {
+      box-shadow: 0 0 60px -18px rgba(255, 45, 85, 0.42);
+      border-color: rgba(255, 45, 85, 0.45) !important;
+    }
+
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      background: transparent;
+      cursor: pointer;
+    }
+    input[type="range"]::-webkit-slider-runnable-track {
+      height: 6px;
+      border-radius: 999px;
+      background: var(--bg-elevated);
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      background: var(--accent);
+      margin-top: -7px;
+      box-shadow: 0 0 0 4px var(--accent-glow);
+    }
+
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+    .safe-pb {
+      padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+    }
+
+    .main-pb {
+      padding-bottom: calc(116px + env(safe-area-inset-bottom));
+    }
+
+    input[type="datetime-local"]::-webkit-calendar-picker-indicator {
+      filter: invert(0.75);
+      cursor: pointer;
+    }
+    html.light input[type="datetime-local"]::-webkit-calendar-picker-indicator {
+      filter: invert(0.2);
+    }
+  </style>
+</head>
+<body class="antialiased selection:bg-indigo-500/30">
+
+  <!-- Toast Container -->
+  <div id="toastContainer" class="fixed top-4 left-1/2 -translate-x-1/2 z-[100] w-[calc(100%-2rem)] max-w-md pointer-events-none flex flex-col gap-2"></div>
+
+  <!-- Time Travel Banner (visible only when offset > 0) -->
+  <div id="timeTravelBanner" class="hidden sticky top-0 z-40 bg-indigo-600 text-white px-4 py-2 text-xs font-medium flex items-center justify-between gap-2 shadow-lg">
+    <div class="flex items-center gap-2 min-w-0">
+      <i data-lucide="fast-forward" class="w-4 h-4 shrink-0"></i>
+      <span id="timeTravelText" class="truncate">Машина времени: +0 дн.</span>
+    </div>
+    <button id="btnResetTimeTravel" type="button" class="px-2.5 py-1 rounded-full bg-white/20 hover:bg-white/30 text-[11px] font-semibold shrink-0 transition">
+      Вернуть сейчас
+    </button>
+  </div>
+
+  <!-- Main App Shell -->
+  <div class="max-w-lg mx-auto min-h-[100dvh] flex flex-col relative">
+
+    <!-- Top Header -->
+    <header class="px-4 pt-4 pb-2 flex items-center justify-between gap-2">
+      <div class="flex items-center gap-2.5">
+        <div class="w-9 h-9 rounded-xl bg-indigo-500/15 border border-indigo-500/30 flex items-center justify-center text-indigo-400">
+          <i data-lucide="hourglass" class="w-4 h-4"></i>
+        </div>
+        <div>
+          <h1 class="text-base font-extrabold tracking-tight leading-none">Insarchik</h1>
+          <p id="headerDateLabel" class="text-[11px] text-[var(--text-secondary)] mt-0.5 leading-none"></p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-1.5">
+        <button id="btnWakeLock" type="button" title="Не гасить экран"
+          class="h-9 px-2.5 rounded-xl surface-card flex items-center gap-1.5 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
+          <i data-lucide="sun" class="w-3.5 h-3.5"></i>
+          <span>Экран</span>
+        </button>
+
+        <button id="btnOpenAlarmCenter" type="button" title="100% системное напоминание"
+          class="h-9 px-3 rounded-xl bg-amber-500/15 border border-amber-500/35 text-amber-400 hover:bg-amber-500/25 flex items-center gap-1.5 text-xs font-bold transition">
+          <i data-lucide="bell-ring" class="w-3.5 h-3.5"></i>
+          <span>100% Напомнить</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main View Container -->
+    <main class="flex-1 px-4 pt-2 main-pb space-y-4">
+
+      <!-- ==================== TAB 1: FOCUS (ANTI-CALENDAR) ==================== -->
+      <section id="viewFocus" class="space-y-3.5">
+
+        <!-- Smart One-Line Quick Input -->
+        <div class="surface-card rounded-2xl p-2.5 space-y-2 focus-within:border-indigo-500/60 transition">
+          <div class="flex items-center gap-2">
+            <div class="w-8 h-8 rounded-xl bg-indigo-500/15 text-indigo-400 flex items-center justify-center shrink-0">
+              <i data-lucide="sparkles" class="w-4 h-4"></i>
+            </div>
+            <input id="smartInput" type="text" autocomplete="off"
+              placeholder="Умный ввод: «Платонус тест 18 декабря 16:00»"
+              class="flex-1 bg-transparent text-xs sm:text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none min-w-0" />
+            <button id="btnSmartAdd" type="button"
+              class="h-8 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 active:scale-95 text-white text-xs font-bold shrink-0 transition">
+              Добавить
+            </button>
+          </div>
+          <div id="smartPreview" class="hidden px-2 py-1.5 rounded-xl bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-between gap-2 text-[11px]">
+            <span id="smartPreviewText" class="text-indigo-300 truncate"></span>
+            <span id="smartPreviewDate" class="font-mono font-bold text-indigo-400 shrink-0"></span>
+          </div>
+        </div>
+
+        <!-- End-of-day Live Bar -->
+        <div class="surface-card rounded-2xl p-3.5 flex flex-col gap-2">
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+              <span class="w-2 h-2 rounded-full bg-indigo-400 pulse-dot"></span>
+              <span class="text-xs font-medium text-[var(--text-secondary)]">До конца дня</span>
+            </div>
+            <div class="flex items-center gap-2">
+              <span id="eodCountdown" class="text-sm font-bold font-mono tabular-nums tracking-tight">--ч --м --с</span>
+              <span id="eodPercent" class="text-[11px] font-mono text-[var(--text-muted)]">прошло 0%</span>
+            </div>
+          </div>
+          <div class="h-1.5 w-full rounded-full bg-[var(--bg-elevated)] overflow-hidden">
+            <div id="eodProgressBar" class="h-full rounded-full bg-gradient-to-r from-indigo-500 to-cyan-400 transition-all duration-500" style="width: 0%"></div>
+          </div>
+        </div>
+
+        <!-- Hero Primary Deadline Card -->
+        <div id="heroContainer"></div>
+
+        <!-- Active Secondary Deadlines (Inside Reveal Horizon) -->
+        <div id="activeListWrapper" class="space-y-2.5 hidden">
+          <div class="flex items-center justify-between px-1">
+            <h2 class="text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+              Также в фокусе
+            </h2>
+            <span id="activeCountBadge" class="text-[11px] font-mono text-[var(--text-muted)]"></span>
+          </div>
+          <div id="activeList" class="space-y-2.5"></div>
+        </div>
+
+        <!-- Sleeping Vault Teaser Pill -->
+        <button id="btnJumpToVault" type="button" class="w-full surface-card rounded-2xl px-4 py-3 flex items-center justify-between gap-3 text-left hover:border-indigo-500/30">
+          <div class="flex items-center gap-3 min-w-0">
+            <div class="w-8 h-8 rounded-xl surface-elevated flex items-center justify-center text-[var(--text-secondary)] shrink-0">
+              <i data-lucide="moon" class="w-4 h-4"></i>
+            </div>
+            <div class="min-w-0">
+              <p id="vaultTeaserTitle" class="text-xs font-semibold truncate">Спящих дедлайнов нет</p>
+              <p id="vaultTeaserSub" class="text-[11px] text-[var(--text-secondary)] truncate">Всё дальнее скрыто до своего срока</p>
+            </div>
+          </div>
+          <i data-lucide="chevron-right" class="w-4 h-4 text-[var(--text-muted)] shrink-0"></i>
+        </button>
+
+      </section>
+
+      <!-- ==================== TAB 2: VAULT (SLEEPING / ALL / DONE) ==================== -->
+      <section id="viewVault" class="hidden space-y-4">
+
+        <!-- Filter Pills + Search -->
+        <div class="space-y-2.5">
+          <div class="grid grid-cols-3 gap-1.5 p-1 rounded-2xl surface-card">
+            <button data-vault-filter="sleeping" type="button" class="vault-filter-btn py-2 rounded-xl text-xs font-semibold transition">
+              Спящие <span id="countSleeping" class="opacity-70 ml-0.5">0</span>
+            </button>
+            <button data-vault-filter="active" type="button" class="vault-filter-btn py-2 rounded-xl text-xs font-semibold transition">
+              В фокусе <span id="countActive" class="opacity-70 ml-0.5">0</span>
+            </button>
+            <button data-vault-filter="done" type="button" class="vault-filter-btn py-2 rounded-xl text-xs font-semibold transition">
+              Сдано <span id="countDone" class="opacity-70 ml-0.5">0</span>
+            </button>
+          </div>
+
+          <div class="relative">
+            <i data-lucide="search" class="w-4 h-4 text-[var(--text-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+            <input id="vaultSearchInput" type="text" placeholder="Поиск по названию, предмету или заметке..."
+              class="w-full pl-10 pr-4 py-2.5 rounded-2xl surface-card text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-indigo-500/60" />
+          </div>
+        </div>
+
+        <!-- Info Explain Strip -->
+        <div id="vaultExplainStrip" class="rounded-2xl bg-indigo-500/10 border border-indigo-500/20 px-3.5 py-2.5 flex items-start gap-2.5 text-xs text-indigo-300">
+          <i data-lucide="sparkles" class="w-4 h-4 shrink-0 mt-0.5 text-indigo-400"></i>
+          <p class="leading-relaxed">
+            Задачи здесь не мозолят глаза на главном экране — каждая сама «проснётся» ровно за выбранный срок (по умолчанию за 7 дней до сдачи).
+          </p>
+        </div>
+
+        <!-- Vault List -->
+        <div id="vaultList" class="space-y-2.5"></div>
+      </section>
+
+      <!-- ==================== TAB 3: RADAR & SETTINGS ==================== -->
+      <section id="viewSettings" class="hidden space-y-4">
+
+        <!-- 100% System Reminders Card -->
+        <div class="surface-card rounded-2xl p-4 space-y-3 border-amber-500/25">
+          <div class="flex items-center gap-2.5">
+            <div class="w-9 h-9 rounded-xl bg-amber-500/15 text-amber-400 flex items-center justify-center shrink-0">
+              <i data-lucide="bell-ring" class="w-4 h-4"></i>
+            </div>
+            <div>
+              <h3 class="text-sm font-bold">100% Напоминания на Android</h3>
+              <p class="text-[11px] text-[var(--text-secondary)]">Сработают даже если браузер закрыт</p>
+            </div>
+          </div>
+          <p class="text-xs text-[var(--text-secondary)] leading-relaxed">
+            Скачай единый <strong class="text-[var(--text-primary)]">.ics файл</strong> со всеми активными и спящими дедлайнами и открой его на телефоне — Android Calendar сам поставит 3 железных будильника на каждую задачу: <span class="text-amber-300">за неделю (пробуждение), за 24 часа и за 2 часа до сдачи</span>.
+          </p>
+          <div class="grid grid-cols-2 gap-2">
+            <button id="btnExportAllIcs" type="button" class="py-2.5 px-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 text-xs font-bold flex items-center justify-center gap-1.5 transition">
+              <i data-lucide="calendar-plus" class="w-4 h-4"></i>
+              Все в календарь (.ics)
+            </button>
+            <button id="btnTestNotification" type="button" class="py-2.5 px-3 rounded-xl surface-elevated text-xs font-semibold flex items-center justify-center gap-1.5 hover:border-indigo-500/40">
+              <i data-lucide="volume-2" class="w-4 h-4 text-indigo-400"></i>
+              Тест пуш + звук
+            </button>
+          </div>
+          <p id="notifStatusText" class="text-[11px] text-[var(--text-muted)]"></p>
+        </div>
+
+        <!-- Time Machine Simulator Card -->
+        <div class="surface-card rounded-2xl p-4 space-y-3">
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+              <div class="w-8 h-8 rounded-xl bg-indigo-500/15 text-indigo-400 flex items-center justify-center">
+                <i data-lucide="fast-forward" class="w-4 h-4"></i>
+              </div>
+              <div>
+                <h3 class="text-sm font-semibold">Машина времени</h3>
+                <p class="text-[11px] text-[var(--text-secondary)]">Проверь, как проснутся спящие дедлайны</p>
+              </div>
+            </div>
+            <span id="simDaysReadout" class="text-xs font-mono font-bold px-2.5 py-1 rounded-lg bg-indigo-500/15 text-indigo-400">+0 дн.</span>
+          </div>
+
+          <input id="timeMachineSlider" type="range" min="0" max="45" value="0" class="w-full" />
+
+          <div class="flex items-center justify-between text-[11px] text-[var(--text-muted)]">
+            <span>Сегодня</span>
+            <span id="simDateTarget" class="font-mono text-[var(--text-secondary)]">Реальное время</span>
+            <span>+45 дней</span>
+          </div>
+        </div>
+
+        <!-- Core Rules Settings -->
+        <div class="surface-card rounded-2xl p-4 space-y-4">
+          <h3 class="text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">Правила Insarchik</h3>
+
+          <!-- Default Reveal Window -->
+          <div class="flex items-center justify-between gap-3">
+            <div>
+              <p class="text-sm font-medium">Показывать заранее</p>
+              <p class="text-[11px] text-[var(--text-secondary)]">Горизонт по умолчанию для новых задач</p>
+            </div>
+            <select id="settingDefaultHorizon" class="surface-elevated rounded-xl px-3 py-2 text-xs font-semibold text-[var(--text-primary)] focus:outline-none">
+              <option value="3">За 3 дня</option>
+              <option value="7">За 7 дней (неделя)</option>
+              <option value="10">За 10 дней</option>
+              <option value="14">За 14 дней</option>
+              <option value="30">За 30 дней</option>
+            </select>
+          </div>
+
+          <!-- End of Day Hour -->
+          <div class="flex items-center justify-between gap-3 pt-3 border-t border-[var(--border-subtle)]">
+            <div>
+              <p class="text-sm font-medium">Конец твоего дня</p>
+              <p class="text-[11px] text-[var(--text-secondary)]">До какого часа считать «До конца дня»</p>
+            </div>
+            <select id="settingEndOfDay" class="surface-elevated rounded-xl px-3 py-2 text-xs font-semibold text-[var(--text-primary)] focus:outline-none">
+              <option value="22">22:00</option>
+              <option value="23">23:00</option>
+              <option value="24">23:59 (полночь)</option>
+              <option value="2">02:00 (ночь)</option>
+            </select>
+          </div>
+
+          <!-- Theme Toggle -->
+          <div class="flex items-center justify-between gap-3 pt-3 border-t border-[var(--border-subtle)]">
+            <div>
+              <p class="text-sm font-medium">Тема оформления</p>
+              <p class="text-[11px] text-[var(--text-secondary)]">OLED тёмная для экономии батареи</p>
+            </div>
+            <button id="btnToggleTheme" type="button" class="surface-elevated px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5">
+              <i id="themeIcon" data-lucide="moon" class="w-3.5 h-3.5"></i>
+              <span id="themeLabel">Тёмная</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Backup & Data Management -->
+        <div class="surface-card rounded-2xl p-4 space-y-3">
+          <h3 class="text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">Данные и бэкап (Android)</h3>
+          <p class="text-xs text-[var(--text-secondary)] leading-relaxed">
+            Все дедлайны сохраняются локально прямо в браузере телефона. Можешь сохранить резервную копию в JSON или перенести на другое устройство.
+          </p>
+          <div class="grid grid-cols-2 gap-2">
+            <button id="btnExportJson" type="button" class="surface-elevated py-2.5 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 hover:border-indigo-500/40">
+              <i data-lucide="download" class="w-3.5 h-3.5"></i>
+              Экспорт JSON
+            </button>
+            <button id="btnImportJson" type="button" class="surface-elevated py-2.5 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 hover:border-indigo-500/40">
+              <i data-lucide="upload" class="w-3.5 h-3.5"></i>
+              Импорт JSON
+            </button>
+            <input id="importFileInput" type="file" accept=".json,application/json" class="hidden" />
+          </div>
+          <div class="grid grid-cols-2 gap-2 pt-1">
+            <button id="btnLoadDemo" type="button" class="py-2 px-3 rounded-xl border border-[var(--border-subtle)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
+              Демо-данные
+            </button>
+            <button id="btnClearAll" type="button" class="py-2 px-3 rounded-xl border border-red-500/25 bg-red-500/10 text-xs font-medium text-red-400 hover:bg-red-500/20">
+              Очистить всё
+            </button>
+          </div>
+        </div>
+
+        <!-- Android Install Tip -->
+        <div class="surface-card rounded-2xl p-4 space-y-1.5">
+          <div class="flex items-center gap-2 text-xs font-semibold">
+            <i data-lucide="smartphone" class="w-4 h-4 text-emerald-400"></i>
+            <span>Как поставить Insarchik как приложение на Android</span>
+          </div>
+          <p class="text-xs text-[var(--text-secondary)] leading-relaxed">
+            Открой этот HTML-файл в Chrome на Android → нажми меню <span class="font-semibold text-[var(--text-primary)]">⋮</span> → <span class="font-semibold text-[var(--text-primary)]">«Добавить на главный экран»</span>. Приложение будет запускаться во весь экран, как нативное.
+          </p>
+        </div>
+
+      </section>
+    </main>
+
+    <!-- Floating Action Button (Clean Material You placement above 3-tab bar) -->
+    <div class="fixed bottom-[80px] right-4 sm:right-[max(1rem,calc(50%-240px))] z-30">
+      <button id="btnOpenAddModal" type="button" aria-label="Добавить дедлайн"
+        class="w-14 h-14 rounded-2xl bg-indigo-600 hover:bg-indigo-500 active:scale-95 text-white shadow-xl shadow-indigo-600/40 flex items-center justify-center transition">
+        <i data-lucide="plus" class="w-7 h-7 stroke-[2.5]"></i>
+      </button>
+    </div>
+
+    <!-- Clean 3-Tab Bottom Navigation Bar (Desk tab removed!) -->
+    <nav class="fixed bottom-0 left-0 right-0 z-30 glass-nav safe-pb">
+      <div class="max-w-lg mx-auto px-4 pt-2 pb-1 grid grid-cols-3 gap-2">
+        <button data-tab="focus" type="button" class="nav-tab flex flex-col items-center gap-1 py-1.5 rounded-xl transition">
+          <i data-lucide="flame" class="w-5 h-5"></i>
+          <span class="text-[11px] font-semibold">Фокус</span>
+        </button>
+
+        <button data-tab="vault" type="button" class="nav-tab flex flex-col items-center gap-1 py-1.5 rounded-xl transition relative">
+          <div class="relative">
+            <i data-lucide="archive" class="w-5 h-5"></i>
+            <span id="navVaultDot" class="hidden absolute -top-1 -right-2.5 min-w-[16px] h-4 px-1 rounded-full bg-indigo-500 text-white text-[10px] font-bold flex items-center justify-center">0</span>
+          </div>
+          <span class="text-[11px] font-semibold">Хранилище</span>
+        </button>
+
+        <button data-tab="settings" type="button" class="nav-tab flex flex-col items-center gap-1 py-1.5 rounded-xl transition">
+          <i data-lucide="sliders-horizontal" class="w-5 h-5"></i>
+          <span class="text-[11px] font-semibold">Радар</span>
+        </button>
+      </div>
+    </nav>
+  </div>
+
+  <!-- ==================== 100% ALARM / REMINDER CENTER SHEET ==================== -->
+  <div id="modalAlarmCenter" class="sheet-backdrop fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4">
+    <div class="sheet-panel w-full max-w-lg max-h-[88dvh] rounded-t-3xl flex flex-col overflow-hidden">
+      <div class="px-5 pt-4 pb-3 border-b border-[var(--border-subtle)] flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2.5">
+          <div class="w-9 h-9 rounded-xl bg-amber-500/15 text-amber-400 flex items-center justify-center">
+            <i data-lucide="bell-ring" class="w-4 h-4"></i>
+          </div>
+          <div>
+            <h2 class="text-base font-bold">100% Напоминание на Android</h2>
+            <p class="text-[11px] text-[var(--text-secondary)]">Системный пуш сработает даже без открытого браузера</p>
+          </div>
+        </div>
+        <button id="btnCloseAlarmCenter" type="button" class="w-8 h-8 rounded-full surface-elevated flex items-center justify-center text-[var(--text-secondary)]">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <div class="p-5 space-y-4 overflow-y-auto no-scrollbar">
+        <div class="rounded-2xl bg-amber-500/10 border border-amber-500/25 p-3.5 space-y-1.5 text-xs">
+          <p class="font-bold text-amber-300">Как сделать 100% надёжно:</p>
+          <p class="text-[var(--text-secondary)] leading-relaxed">
+            Обычная HTML-страница может заснуть, если закрыть Chrome. Нажми кнопку ниже — мы создадим файл <strong class="text-[var(--text-primary)]">.ics</strong> (или откроем Google Календарь) с тремя встроенными системными сигналами: <strong class="text-[var(--text-primary)]">за неделю, за сутки и за 2 часа до сдачи</strong>.
+          </p>
+        </div>
+
+        <button id="btnAlarmExportAll" type="button" class="w-full py-3.5 px-4 rounded-2xl bg-amber-500 hover:bg-amber-400 active:scale-[0.99] text-zinc-950 text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 shadow-lg shadow-amber-500/20 transition">
+          <i data-lucide="download" class="w-4 h-4"></i>
+          Скачать .ics для ВСЕХ дедлайнов сразу
+        </button>
+
+        <div class="space-y-2">
+          <p class="text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">Или выбрать конкретный дедлайн</p>
+          <div id="alarmTaskList" class="space-y-2"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== ADD / EDIT DEADLINE BOTTOM SHEET ==================== -->
+  <div id="modalForm" class="sheet-backdrop fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4">
+    <div class="sheet-panel w-full max-w-lg max-h-[92dvh] rounded-t-3xl flex flex-col overflow-hidden">
+      <div class="px-5 pt-3 pb-3 border-b border-[var(--border-subtle)] flex items-center justify-between">
+        <div>
+          <h2 id="formTitle" class="text-base font-bold">Новый дедлайн</h2>
+          <p class="text-[11px] text-[var(--text-secondary)]">Запиши сейчас — напомним, когда пора готовиться</p>
+        </div>
+        <button id="btnCloseForm" type="button" class="w-8 h-8 rounded-full surface-elevated flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <form id="deadlineForm" class="p-5 space-y-4 overflow-y-auto no-scrollbar">
+        <input type="hidden" id="inputId" />
+
+        <!-- Title -->
+        <div class="space-y-1.5">
+          <label for="inputTitle" class="text-xs font-semibold text-[var(--text-secondary)]">Что нужно сдать?</label>
+          <input id="inputTitle" type="text" required maxlength="80" placeholder="Например: Платонус тест или Реферат по сетям"
+            class="w-full px-3.5 py-3 rounded-xl surface-elevated text-sm font-medium text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:ring-2 focus:ring-indigo-500/50" />
+        </div>
+
+        <!-- Category Chips -->
+        <div class="space-y-1.5">
+          <span class="text-xs font-semibold text-[var(--text-secondary)] block">Тип задания</span>
+          <div id="categoryChips" class="flex flex-wrap gap-1.5">
+            <button type="button" data-cat="project" class="cat-chip px-3 py-1.5 rounded-xl text-xs font-semibold border transition">🚀 Проект</button>
+            <button type="button" data-cat="essay" class="cat-chip px-3 py-1.5 rounded-xl text-xs font-semibold border transition">📝 Реферат</button>
+            <button type="button" data-cat="exam" class="cat-chip px-3 py-1.5 rounded-xl text-xs font-semibold border transition">🎯 Тест / Экзамен</button>
+            <button type="button" data-cat="lab" class="cat-chip px-3 py-1.5 rounded-xl text-xs font-semibold border transition">🧪 Лаба / Практика</button>
+            <button type="button" data-cat="other" class="cat-chip px-3 py-1.5 rounded-xl text-xs font-semibold border transition">⚡ Другое</button>
+          </div>
+        </div>
+
+        <!-- Deadline Date & Time + Quick Presets -->
+        <div class="space-y-2">
+          <label for="inputDueDate" class="text-xs font-semibold text-[var(--text-secondary)]">Дата и время сдачи</label>
+          <input id="inputDueDate" type="datetime-local" required
+            class="w-full px-3.5 py-3 rounded-xl surface-elevated text-sm font-mono text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-indigo-500/50" />
+          <div class="flex flex-wrap gap-1.5">
+            <button type="button" data-quick-days="1" class="quick-date-btn px-2.5 py-1 rounded-lg surface-elevated text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]">Завтра</button>
+            <button type="button" data-quick-days="3" class="quick-date-btn px-2.5 py-1 rounded-lg surface-elevated text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]">+3 дня</button>
+            <button type="button" data-quick-days="7" class="quick-date-btn px-2.5 py-1 rounded-lg surface-elevated text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]">+1 неделя</button>
+            <button type="button" data-quick-days="14" class="quick-date-btn px-2.5 py-1 rounded-lg surface-elevated text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]">+2 недели</button>
+            <button type="button" data-quick-days="30" class="quick-date-btn px-2.5 py-1 rounded-lg surface-elevated text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]">+1 месяц</button>
+          </div>
+        </div>
+
+        <!-- Reveal Window -->
+        <div class="space-y-2 p-3.5 rounded-2xl bg-indigo-500/10 border border-indigo-500/20">
+          <div class="flex items-center justify-between gap-2">
+            <label for="inputRevealDays" class="text-xs font-semibold text-indigo-300">Показать на главном экране за:</label>
+            <span id="revealPreviewBadge" class="text-[11px] font-mono font-bold text-indigo-400">7 дн.</span>
+          </div>
+          <div class="flex flex-wrap gap-1.5">
+            <button type="button" data-reveal="3" class="reveal-chip px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition">3 дня</button>
+            <button type="button" data-reveal="7" class="reveal-chip px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition">7 дней</button>
+            <button type="button" data-reveal="14" class="reveal-chip px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition">14 дней</button>
+            <button type="button" data-reveal="30" class="reveal-chip px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition">30 дней</button>
+            <button type="button" data-reveal="0" class="reveal-chip px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition">Всегда</button>
+          </div>
+          <input id="inputRevealDays" type="number" min="0" max="180" value="7" class="hidden" />
+          <p id="revealHintText" class="text-[11px] text-indigo-200/80 leading-snug"></p>
+        </div>
+
+        <!-- Overload Warning -->
+        <div id="overloadWarning" class="hidden rounded-xl bg-amber-500/15 border border-amber-500/30 px-3 py-2 text-xs text-amber-300 flex items-center gap-2">
+          <i data-lucide="alert-triangle" class="w-4 h-4 shrink-0"></i>
+          <span id="overloadWarningText"></span>
+        </div>
+
+        <!-- Subtasks -->
+        <div class="space-y-2">
+          <label for="inputSubtasks" class="text-xs font-semibold text-[var(--text-secondary)]">Шаги подготовки (необязательно, с новой строки)</label>
+          <textarea id="inputSubtasks" rows="2" placeholder="Найти источники&#10;Написать черновик&#10;Оформить по требованиям"
+            class="w-full px-3.5 py-2.5 rounded-xl surface-elevated text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:ring-2 focus:ring-indigo-500/50 resize-none"></textarea>
+        </div>
+
+        <!-- Notes -->
+        <div class="space-y-1.5">
+          <label for="inputNote" class="text-xs font-semibold text-[var(--text-secondary)]">Заметка / Преподаватель / Аудитория</label>
+          <input id="inputNote" type="text" maxlength="160" placeholder="Например: Сдать на паре в 305 каб. или загрузить в Платонус"
+            class="w-full px-3.5 py-2.5 rounded-xl surface-elevated text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:ring-2 focus:ring-indigo-500/50" />
+        </div>
+
+        <!-- Submit -->
+        <div class="flex items-center gap-2 pt-2">
+          <button id="btnDeleteInForm" type="button" class="hidden px-4 py-3 rounded-xl bg-red-500/15 border border-red-500/30 text-red-400 text-sm font-semibold">
+            Удалить
+          </button>
+          <button type="submit" class="flex-1 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 active:scale-[0.99] text-white text-sm font-bold shadow-lg shadow-indigo-600/30 transition">
+            Сохранить дедлайн
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==================== DETAIL / CHECKLIST BOTTOM SHEET ==================== -->
+  <div id="modalDetail" class="sheet-backdrop fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4">
+    <div class="sheet-panel w-full max-w-lg max-h-[88dvh] rounded-t-3xl flex flex-col overflow-hidden">
+      <div class="px-5 pt-4 pb-3 border-b border-[var(--border-subtle)] flex items-start justify-between gap-3">
+        <div class="min-w-0">
+          <div class="flex items-center gap-2">
+            <span id="detailCatBadge" class="text-[11px] font-semibold px-2 py-0.5 rounded-md surface-elevated"></span>
+            <span id="detailStatusBadge" class="text-[11px] font-semibold px-2 py-0.5 rounded-md"></span>
+          </div>
+          <h2 id="detailTitle" class="text-lg font-bold mt-1.5 leading-snug break-words"></h2>
+        </div>
+        <button id="btnCloseDetail" type="button" class="w-8 h-8 rounded-full surface-elevated flex items-center justify-center text-[var(--text-secondary)] shrink-0">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <div class="p-5 space-y-4 overflow-y-auto no-scrollbar">
+        <!-- Live Big Countdown inside detail -->
+        <div class="surface-elevated rounded-2xl p-4 text-center space-y-1">
+          <p class="text-[11px] uppercase tracking-wider text-[var(--text-secondary)]">Осталось до сдачи</p>
+          <p id="detailCountdown" class="text-2xl font-bold font-mono tabular-nums"></p>
+          <p id="detailDueMeta" class="text-xs text-[var(--text-secondary)]"></p>
+        </div>
+
+        <!-- 100% Reliable System Reminder Buttons for this task -->
+        <div class="grid grid-cols-2 gap-2">
+          <button id="btnDetailIcs" type="button" class="py-2.5 px-3 rounded-xl bg-amber-500/15 border border-amber-500/35 text-amber-300 hover:bg-amber-500/25 text-xs font-bold flex items-center justify-center gap-1.5 transition">
+            <i data-lucide="bell-ring" class="w-3.5 h-3.5"></i>
+            100% Будильник (.ics)
+          </button>
+          <a id="btnDetailGcal" href="#" target="_blank" rel="noopener noreferrer"
+            class="py-2.5 px-3 rounded-xl surface-elevated hover:border-indigo-500/40 text-xs font-semibold flex items-center justify-center gap-1.5 transition">
+            <i data-lucide="calendar-plus" class="w-3.5 h-3.5 text-indigo-400"></i>
+            Google Календарь
+          </a>
+        </div>
+
+        <!-- Note -->
+        <div id="detailNoteWrap" class="hidden surface-elevated rounded-xl p-3 text-xs text-[var(--text-secondary)] flex items-start gap-2">
+          <i data-lucide="sticky-note" class="w-4 h-4 text-indigo-400 shrink-0 mt-0.5"></i>
+          <span id="detailNoteText"></span>
+        </div>
+
+        <!-- Subtasks Checklist -->
+        <div class="space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">План подготовки</span>
+            <span id="detailSubProgress" class="text-xs font-mono text-indigo-400"></span>
+          </div>
+          <div id="detailSubtasksList" class="space-y-1.5"></div>
+          <div class="flex gap-2 pt-1">
+            <input id="quickSubtaskInput" type="text" placeholder="Добавить шаг подготовки..."
+              class="flex-1 px-3 py-2 rounded-xl surface-elevated text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:ring-1 focus:ring-indigo-500" />
+            <button id="btnAddQuickSubtask" type="button" class="px-3.5 py-2 rounded-xl bg-indigo-500/20 text-indigo-400 text-xs font-semibold hover:bg-indigo-500/30">
+              + Шаг
+            </button>
+          </div>
+        </div>
+
+        <!-- Actions -->
+        <div class="grid grid-cols-2 gap-2 pt-2">
+          <button id="btnDetailToggleDone" type="button" class="py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition">
+            <i data-lucide="check-circle-2" class="w-4 h-4"></i>
+            <span id="detailDoneLabel">Сдано!</span>
+          </button>
+          <button id="btnDetailEdit" type="button" class="py-3 rounded-xl surface-elevated hover:border-indigo-500/40 text-xs font-semibold flex items-center justify-center gap-1.5 transition">
+            <i data-lucide="pencil" class="w-4 h-4"></i>
+            Изменить
+          </button>
+        </div>
+
+        <button id="btnDetailWakeToggle" type="button" class="hidden w-full py-2.5 rounded-xl border border-indigo-500/30 bg-indigo-500/10 text-indigo-300 text-xs font-semibold flex items-center justify-center gap-1.5">
+          <i data-lucide="eye" class="w-4 h-4"></i>
+          <span id="detailWakeLabel">Разбудить сейчас на главный экран</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== CONFIRMATION MODAL ==================== -->
+  <div id="modalConfirm" class="sheet-backdrop fixed inset-0 z-[70] flex items-center justify-center p-4">
+    <div class="surface-card rounded-3xl w-full max-w-sm p-5 space-y-4 shadow-2xl border border-[var(--border-strong)]">
+      <div class="space-y-1.5">
+        <h3 id="confirmTitle" class="text-base font-bold">Подтверди действие</h3>
+        <p id="confirmMessage" class="text-xs text-[var(--text-secondary)] leading-relaxed"></p>
+      </div>
+      <div class="grid grid-cols-2 gap-2">
+        <button id="btnConfirmCancel" type="button" class="py-2.5 rounded-xl surface-elevated text-xs font-semibold">Отмена</button>
+        <button id="btnConfirmOk" type="button" class="py-2.5 rounded-xl bg-red-600 hover:bg-red-500 text-white text-xs font-bold">Подтвердить</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      // ==================== CONSTANTS & STORAGE ====================
+      const STORAGE_KEY = 'insarchik_anticalendar_v1';
+      const LEGACY_KEY = 'horizon_anticalendar_v1';
+      const DAY_MS = 24 * 60 * 60 * 1000;
+      const HOUR_MS = 60 * 60 * 1000;
+      const MIN_MS = 60 * 1000;
+
+      const CATEGORIES = {
+        project: { label: 'Проект', icon: '🚀', color: '#818cf8' },
+        essay:   { label: 'Реферат', icon: '📝', color: '#34d399' },
+        exam:    { label: 'Тест / Экзамен', icon: '🎯', color: '#fb7185' },
+        lab:     { label: 'Лаба', icon: '🧪', color: '#38bdf8' },
+        other:   { label: 'Другое', icon: '⚡', color: '#fbbf24' }
+      };
+
+      const RU_MONTHS = {
+        'янв': 0, 'января': 0, 'январь': 0,
+        'фев': 1, 'февраля': 1, 'февраль': 1,
+        'мар': 2, 'марта': 2, 'март': 2,
+        'апр': 3, 'апреля': 3, 'апрель': 3,
+        'мая': 4, 'май': 4,
+        'июн': 5, 'июня': 5, 'июнь': 5,
+        'июл': 6, 'июля': 6, 'июль': 6,
+        'авг': 7, 'августа': 7, 'август': 7,
+        'сен': 8, 'сент': 8, 'сентября': 8, 'сентябрь': 8,
+        'окт': 9, 'октября': 9, 'октябрь': 9,
+        'ноя': 10, 'нояб': 10, 'ноября': 10, 'ноябрь': 10,
+        'дек': 11, 'декабря': 11, 'декабрь': 11
+      };
+
+      // ==================== STATE ====================
+      let state = {
+        tasks: [],
+        settings: {
+          defaultRevealDays: 7,
+          endOfDayHour: 24,
+          theme: 'dark'
+        },
+        activeTab: 'focus',
+        vaultFilter: 'sleeping',
+        vaultSearch: '',
+        simOffsetDays: 0,
+        selectedDetailId: null
+      };
+
+      let wakeLockSentinel = null;
+      let confirmCallback = null;
+      let audioCtx = null;
+      let notifiedAwakeIds = new Set();
+
+      // ==================== HELPERS ====================
+      function safeGetStorage() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem(LEGACY_KEY);
+          return raw ? JSON.parse(raw) : null;
+        } catch (e) {
+          return null;
+        }
+      }
+
+      function safeSetStorage(data) {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+        } catch (e) {}
+      }
+
+      function saveState() {
+        safeSetStorage({
+          tasks: state.tasks,
+          settings: state.settings
+        });
+      }
+
+      function vibrate(ms) {
+        try {
+          if (navigator && typeof navigator.vibrate === 'function') {
+            if (navigator.userActivation && !navigator.userActivation.hasBeenActive) return;
+            navigator.vibrate(ms);
+          }
+        } catch (e) {}
+      }
+
+      function getNowMs() {
+        return Date.now() + state.simOffsetDays * DAY_MS;
+      }
+
+      function pluralRu(n, one, few, many) {
+        const abs = Math.abs(Math.floor(n)) % 100;
+        const last = abs % 10;
+        if (abs > 10 && abs < 20) return many;
+        if (last > 1 && last < 5) return few;
+        if (last === 1) return one;
+        return many;
+      }
+
+      function formatCountdownHuman(diffMs) {
+        if (diffMs <= 0) {
+          const over = Math.abs(diffMs);
+          const d = Math.floor(over / DAY_MS);
+          const h = Math.floor((over % DAY_MS) / HOUR_MS);
+          if (d > 0) return `Просрочено на ${d} ${pluralRu(d, 'день', 'дня', 'дней')} ${h} ${pluralRu(h, 'час', 'часа', 'часов')}`;
+          const m = Math.floor((over % HOUR_MS) / MIN_MS);
+          return `Просрочено на ${h}ч ${m}м`;
+        }
+        const d = Math.floor(diffMs / DAY_MS);
+        const h = Math.floor((diffMs % DAY_MS) / HOUR_MS);
+        const m = Math.floor((diffMs % HOUR_MS) / MIN_MS);
+        const s = Math.floor((diffMs % MIN_MS) / 1000);
+
+        if (d >= 1) {
+          return `${d} ${pluralRu(d, 'день', 'дня', 'дней')} ${h} ${pluralRu(h, 'час', 'часа', 'часов')}`;
+        }
+        if (h >= 1) {
+          return `${h} ${pluralRu(h, 'час', 'часа', 'часов')} ${m} ${pluralRu(m, 'минута', 'минуты', 'минут')}`;
+        }
+        return `${m} ${pluralRu(m, 'мин', 'мин', 'мин')} ${String(s).padStart(2, '0')} с`;
+      }
+
+      function formatCountdownDigital(diffMs) {
+        const neg = diffMs < 0;
+        const abs = Math.abs(diffMs);
+        const d = Math.floor(abs / DAY_MS);
+        const h = Math.floor((abs % DAY_MS) / HOUR_MS);
+        const m = Math.floor((abs % HOUR_MS) / MIN_MS);
+        const s = Math.floor((abs % MIN_MS) / 1000);
+        const pad = (x) => String(x).padStart(2, '0');
+        const prefix = neg ? '-' : '';
+        if (d > 0) return `${prefix}${d}д ${pad(h)}:${pad(m)}:${pad(s)}`;
+        return `${prefix}${pad(h)}:${pad(m)}:${pad(s)}`;
+      }
+
+      function formatDateRu(ts, includeTime = true) {
+        const d = new Date(ts);
+        const opts = { day: 'numeric', month: 'short' };
+        if (includeTime) {
+          opts.hour = '2-digit';
+          opts.minute = '2-digit';
+        }
+        return d.toLocaleDateString('ru-RU', opts);
+      }
+
+      function toDatetimeLocalValue(ts) {
+        const d = new Date(ts);
+        const pad = (x) => String(x).padStart(2, '0');
+        return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+      }
+
+      function escapeHtml(str) {
+        return String(str || '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+      }
+
+      function isTaskAwake(task, nowMs) {
+        if (task.done) return false;
+        if (task.forceVisible) return true;
+        if (!task.revealDays || task.revealDays <= 0) return true;
+        return (task.dueAt - nowMs) <= (task.revealDays * DAY_MS);
+      }
+
+      function getWakeUpTime(task) {
+        if (!task.revealDays || task.revealDays <= 0) return task.createdAt || Date.now();
+        return task.dueAt - (task.revealDays * DAY_MS);
+      }
+
+      function getUrgencyClass(diffMs) {
+        if (diffMs <= 0) return 'overdue';
+        if (diffMs <= 24 * HOUR_MS) return 'critical';
+        if (diffMs <= 3 * DAY_MS) return 'warning';
+        return 'calm';
+      }
+
+      // ==================== SMART ONE-LINE PARSER ====================
+      function detectCategoryFromText(text) {
+        const lower = text.toLowerCase();
+        if (/(тест|экзам|платонус|platonus|зач[её]т|рк|сесси|коллок|контрольн)/i.test(lower)) return 'exam';
+        if (/(реферат|эссе|доклад|стать|сочинен|срс|срсп)/i.test(lower)) return 'essay';
+        if (/(лаб|практик|практ|отч[её]т)/i.test(lower)) return 'lab';
+        if (/(проект|курсов|диплом|презентац|защит)/i.test(lower)) return 'project';
+        return 'other';
+      }
+
+      function parseSmartInput(raw) {
+        const text = raw.trim();
+        if (!text) return null;
+
+        const nowMs = getNowMs();
+        const now = new Date(nowMs);
+        let due = null;
+        let cleaned = text;
+        let hour = 18;
+        let minute = 0;
+        let hasExplicitTime = false;
+
+        // 1. Extract explicit time: "в 16:00", "16:30", "в 14"
+        const timeMatch = cleaned.match(/(?:\bв\s*)?(\d{1,2}):(\d{2})\b/i);
+        if (timeMatch) {
+          const h = parseInt(timeMatch[1], 10);
+          const m = parseInt(timeMatch[2], 10);
+          if (h >= 0 && h <= 23 && m >= 0 && m <= 59) {
+            hour = h;
+            minute = m;
+            hasExplicitTime = true;
+            cleaned = cleaned.replace(timeMatch[0], ' ');
+          }
+        } else {
+          const shortHourMatch = cleaned.match(/\bв\s+(\d{1,2})\b(?!\s*(?:янв|фев|мар|апр|ма[яй]|июн|июл|авг|сен|окт|ноя|дек|\.|дн|нед|мес))/i);
+          if (shortHourMatch) {
+            const h = parseInt(shortHourMatch[1], 10);
+            if (h >= 0 && h <= 23) {
+              hour = h;
+              minute = 0;
+              hasExplicitTime = true;
+              cleaned = cleaned.replace(shortHourMatch[0], ' ');
+            }
+          }
+        }
+
+        // 2. Relative: "послезавтра", "завтра", "сегодня"
+        if (/\bпослезавтра\b/i.test(cleaned)) {
+          due = new Date(nowMs + 2 * DAY_MS);
+          cleaned = cleaned.replace(/\bпослезавтра\b/i, ' ');
+        } else if (/\bзавтра\b/i.test(cleaned)) {
+          due = new Date(nowMs + 1 * DAY_MS);
+          cleaned = cleaned.replace(/\bзавтра\b/i, ' ');
+        } else if (/\bсегодня\b/i.test(cleaned)) {
+          due = new Date(nowMs);
+          if (!hasExplicitTime) { hour = 23; minute = 0; }
+          cleaned = cleaned.replace(/\bсегодня\b/i, ' ');
+        }
+
+        // 3. Relative: "через N дней / недель / месяц"
+        if (!due) {
+          const relMatch = cleaned.match(/\bчерез\s+(\d+)?\s*(дн[яей]*|день|недел[юиь]*|месяц[аев]*)\b/i);
+          if (relMatch) {
+            const count = relMatch[1] ? parseInt(relMatch[1], 10) : 1;
+            const unit = relMatch[2].toLowerCase();
+            if (unit.startsWith('нед')) {
+              due = new Date(nowMs + count * 7 * DAY_MS);
+            } else if (unit.startsWith('мес')) {
+              due = new Date(nowMs + count * 30 * DAY_MS);
+            } else {
+              due = new Date(nowMs + count * DAY_MS);
+            }
+            cleaned = cleaned.replace(relMatch[0], ' ');
+          }
+        }
+
+        // 4. Date with Russian month name: "18 декабря", "5 янв"
+        if (!due) {
+          const monthRegex = /(\d{1,2})\s+(янв(?:аря|арь)?|фев(?:раля|раль)?|мар(?:та)?|апр(?:еля|ель)?|ма[яй]|июн[яь]?|июл[яь]?|авг(?:уста|уст)?|сент?(?:ября|ябрь)?|окт(?:ября|ябрь)?|нояб?(?:ря|рь)?|дек(?:абря|абрь)?)\b/i;
+          const mMatch = cleaned.match(monthRegex);
+          if (mMatch) {
+            const day = parseInt(mMatch[1], 10);
+            const mKey = mMatch[2].toLowerCase();
+            const monthIdx = RU_MONTHS[mKey];
+            if (monthIdx !== undefined && day >= 1 && day <= 31) {
+              let year = now.getFullYear();
+              const candidate = new Date(year, monthIdx, day, hour, minute, 0, 0);
+              if (candidate.getTime() < nowMs - DAY_MS) {
+                candidate.setFullYear(year + 1);
+              }
+              due = candidate;
+              cleaned = cleaned.replace(mMatch[0], ' ');
+            }
+          }
+        }
+
+        // 5. Numeric date: "18.12" or "18.12.2026"
+        if (!due) {
+          const numDateMatch = cleaned.match(/\b(\d{1,2})\.(\d{1,2})(?:\.(\d{2,4}))?\b/);
+          if (numDateMatch) {
+            const day = parseInt(numDateMatch[1], 10);
+            const monthIdx = parseInt(numDateMatch[2], 10) - 1;
+            let year = numDateMatch[3] ? parseInt(numDateMatch[3], 10) : now.getFullYear();
+            if (year < 100) year += 2000;
+            if (monthIdx >= 0 && monthIdx <= 11 && day >= 1 && day <= 31) {
+              const candidate = new Date(year, monthIdx, day, hour, minute, 0, 0);
+              if (!numDateMatch[3] && candidate.getTime() < nowMs - DAY_MS) {
+                candidate.setFullYear(year + 1);
+              }
+              due = candidate;
+              cleaned = cleaned.replace(numDateMatch[0], ' ');
+            }
+          }
+        }
+
+        // Default fallback: +7 days if user didn't mention a date
+        let dateParsed = true;
+        if (!due) {
+          dateParsed = false;
+          due = new Date(nowMs + 7 * DAY_MS);
+        }
+
+        due.setHours(hour, minute, 0, 0);
+
+        const title = cleaned.replace(/\s+/g, ' ').replace(/^[-–—,\s]+|[-–—,\s]+$/g, '') || text;
+        const category = detectCategoryFromText(text);
+
+        return {
+          title,
+          category,
+          dueAt: due.getTime(),
+          dateParsed,
+          revealDays: state.settings.defaultRevealDays || 7
+        };
+      }
+
+      // ==================== 100% RELIABLE ANDROID CALENDAR (.ics & Google Calendar) ====================
+      function toIcsUtc(ts) {
+        const d = new Date(ts);
+        const pad = (x) => String(x).padStart(2, '0');
+        return `${d.getUTCFullYear()}${pad(d.getUTCMonth() + 1)}${pad(d.getUTCDate())}T${pad(d.getUTCHours())}${pad(d.getUTCMinutes())}${pad(d.getUTCSeconds())}Z`;
+      }
+
+      function escapeIcsText(str) {
+        return String(str || '')
+          .replace(/\\/g, '\\\\')
+          .replace(/;/g, '\\;')
+          .replace(/,/g, '\\,')
+          .replace(/\n/g, '\\n');
+      }
+
+      function buildIcsForTasks(tasksList) {
+        const nowStamp = toIcsUtc(Date.now());
+        const lines = [
+          'BEGIN:VCALENDAR',
+          'VERSION:2.0',
+          'PRODID:-//Insarchik//Anti-Calendar Android//RU',
+          'CALSCALE:GREGORIAN',
+          'METHOD:PUBLISH'
+        ];
+
+        tasksList.forEach(task => {
+          const cat = CATEGORIES[task.category] || CATEGORIES.other;
+          const startTs = task.dueAt;
+          const endTs = task.dueAt + 30 * MIN_MS;
+          const revealDays = task.revealDays > 0 ? task.revealDays : 7;
+          const summary = `${cat.icon} Дедлайн: ${task.title}`;
+          const desc = [
+            task.note ? `Заметка: ${task.note}` : '',
+            `Добавлено через Insarchik (напоминание за ${revealDays} дн., 24ч и 2ч)`
+          ].filter(Boolean).join('\\n');
+
+          lines.push(
+            'BEGIN:VEVENT',
+            `UID:${task.id}@insarchik.app`,
+            `DTSTAMP:${nowStamp}`,
+            `DTSTART:${toIcsUtc(startTs)}`,
+            `DTEND:${toIcsUtc(endTs)}`,
+            `SUMMARY:${escapeIcsText(summary)}`,
+            `DESCRIPTION:${escapeIcsText(desc)}`,
+            // Alarm 1: Wake-up window (default 7 days before!)
+            'BEGIN:VALARM',
+            `TRIGGER:-P${revealDays}D`,
+            'ACTION:DISPLAY',
+            `DESCRIPTION:${escapeIcsText(`Пора готовиться! Через ${revealDays} дн.: ${task.title}`)}`,
+            'END:VALARM',
+            // Alarm 2: 24 hours before
+            'BEGIN:VALARM',
+            'TRIGGER:-PT24H',
+            'ACTION:DISPLAY',
+            `DESCRIPTION:${escapeIcsText(`Завтра сдача: ${task.title}`)}`,
+            'END:VALARM',
+            // Alarm 3: 2 hours before
+            'BEGIN:VALARM',
+            'TRIGGER:-PT2H',
+            'ACTION:DISPLAY',
+            `DESCRIPTION:${escapeIcsText(`Горит! Через 2 часа дедлайн: ${task.title}`)}`,
+            'END:VALARM',
+            'END:VEVENT'
+          );
+        });
+
+        lines.push('END:VCALENDAR');
+        return lines.join('\r\n');
+      }
+
+      function downloadIcs(tasksList, filename) {
+        if (!tasksList || tasksList.length === 0) {
+          showToast('Нет активных дедлайнов для напоминаний', 'warn');
+          return;
+        }
+        try {
+          const content = buildIcsForTasks(tasksList);
+          const blob = new Blob([content], { type: 'text/calendar;charset=utf-8' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = filename;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          URL.revokeObjectURL(url);
+          vibrate([20, 30, 20]);
+          showToast('Файл .ics скачан! Открой его на Android — будильники встанут в календарь.', 'success');
+        } catch (e) {
+          showToast('Не удалось создать .ics файл', 'error');
+        }
+      }
+
+      function buildGoogleCalendarUrl(task) {
+        const cat = CATEGORIES[task.category] || CATEGORIES.other;
+        const start = toIcsUtc(task.dueAt);
+        const end = toIcsUtc(task.dueAt + 30 * MIN_MS);
+        const text = encodeURIComponent(`${cat.icon} Дедлайн: ${task.title}`);
+        const details = encodeURIComponent(
+          `${task.note ? task.note + '\n\n' : ''}Insarchik · Поставь уведомление за ${task.revealDays || 7} дн. и за 1 день.`
+        );
+        return `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${text}&dates=${start}/${end}&details=${details}`;
+      }
+
+      function createDemoTasks() {
+        const now = Date.now();
+        return [
+          {
+            id: 'demo_1',
+            title: 'Сдача проекта по экономике',
+            category: 'project',
+            dueAt: now + (2 * DAY_MS) + (4 * HOUR_MS) + (18 * MIN_MS),
+            revealDays: 7,
+            forceVisible: false,
+            done: false,
+            note: 'Презентация + финальные расчёты на защиту',
+            subtasks: [
+              { id: 's1', text: 'Проверить цифры в таблице', done: true },
+              { id: 's2', text: 'Собрать слайды презентации', done: false },
+              { id: 's3', text: 'Прогнать речь на 3 минуты', done: false }
+            ],
+            createdAt: now - 5 * DAY_MS
+          },
+          {
+            id: 'demo_2',
+            title: 'Лабораторная работа №4',
+            category: 'lab',
+            dueAt: now + (4 * DAY_MS) + (11 * HOUR_MS),
+            revealDays: 7,
+            forceVisible: false,
+            done: false,
+            note: 'Оформить отчёт и подготовить ответы на контрольные вопросы',
+            subtasks: [
+              { id: 's4', text: 'Сделать скриншоты вывода', done: true },
+              { id: 's5', text: 'Дописать вывод по работе', done: false }
+            ],
+            createdAt: now - 3 * DAY_MS
+          },
+          {
+            id: 'demo_3',
+            title: 'Реферат по защите информации',
+            category: 'essay',
+            dueAt: now + (15 * DAY_MS) + (6 * HOUR_MS),
+            revealDays: 7,
+            forceVisible: false,
+            done: false,
+            note: '12–15 страниц, антиплагиат от 70%. Скрыто, пока не останется неделя!',
+            subtasks: [
+              { id: 's6', text: 'Подобрать 5 источников', done: false },
+              { id: 's7', text: 'Написать основную часть', done: false }
+            ],
+            createdAt: now - 1 * DAY_MS
+          },
+          {
+            id: 'demo_4',
+            title: 'Итоговый тест в конце семестра',
+            category: 'exam',
+            dueAt: now + (25 * DAY_MS) + (3 * HOUR_MS),
+            revealDays: 7,
+            forceVisible: false,
+            done: false,
+            note: 'Препод предупредил заранее — приложение само разбудит за неделю до теста',
+            subtasks: [
+              { id: 's8', text: 'Повторить лекции 1–8', done: false },
+              { id: 's9', text: 'Прорешать пробные билеты', done: false }
+            ],
+            createdAt: now
+          },
+          {
+            id: 'demo_5',
+            title: 'Защита курсовой работы',
+            category: 'project',
+            dueAt: now + (36 * DAY_MS),
+            revealDays: 14,
+            forceVisible: false,
+            done: false,
+            note: 'Появится на главном экране за 14 дней, чтобы успеть без спешки',
+            subtasks: [],
+            createdAt: now
+          }
+        ];
+      }
+
+      // ==================== TOASTS & SOUND ====================
+      function showToast(message, type = 'info') {
+        const container = document.getElementById('toastContainer');
+        const toast = document.createElement('div');
+        const colors = {
+          info: 'bg-zinc-900/95 border-zinc-700 text-zinc-100',
+          success: 'bg-emerald-950/95 border-emerald-500/40 text-emerald-200',
+          warn: 'bg-amber-950/95 border-amber-500/40 text-amber-200',
+          error: 'bg-red-950/95 border-red-500/40 text-red-200'
+        };
+        toast.className = `pointer-events-auto px-4 py-2.5 rounded-2xl border text-xs font-medium shadow-xl backdrop-blur-md flex items-center justify-between gap-2 transition-all duration-300 opacity-0 -translate-y-2 ${colors[type] || colors.info}`;
+        toast.textContent = message;
+        container.appendChild(toast);
+        requestAnimationFrame(() => {
+          toast.classList.remove('opacity-0', '-translate-y-2');
+        });
+        setTimeout(() => {
+          toast.classList.add('opacity-0', '-translate-y-2');
+          setTimeout(() => toast.remove(), 300);
+        }, 3200);
+      }
+
+      function playChime() {
+        try {
+          const Ctx = window.AudioContext || window.webkitAudioContext;
+          if (!Ctx) return;
+          if (!audioCtx) audioCtx = new Ctx();
+          if (audioCtx.state === 'suspended') audioCtx.resume();
+          const now = audioCtx.currentTime;
+          [523.25, 659.25, 783.99].forEach((freq, idx) => {
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(freq, now + idx * 0.08);
+            gain.gain.setValueAtTime(0.001, now + idx * 0.08);
+            gain.gain.exponentialRampToValueAtTime(0.12, now + idx * 0.08 + 0.02);
+            gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.08 + 0.35);
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            osc.start(now + idx * 0.08);
+            osc.stop(now + idx * 0.08 + 0.38);
+          });
+        } catch (e) {}
+      }
+
+      // ==================== WAKE LOCK ====================
+      async function toggleWakeLock() {
+        const btn = document.getElementById('btnWakeLock');
+        if (!('wakeLock' in navigator)) {
+          showToast('Браузер не поддерживает Wake Lock — просто оставь экран открытым', 'info');
+          return;
+        }
+        try {
+          if (wakeLockSentinel) {
+            await wakeLockSentinel.release();
+            wakeLockSentinel = null;
+            btn.classList.remove('border-amber-500/50', 'text-amber-400', 'bg-amber-500/10');
+            showToast('Автоблокировка экрана возвращена', 'info');
+          } else {
+            wakeLockSentinel = await navigator.wakeLock.request('screen');
+            btn.classList.add('border-amber-500/50', 'text-amber-400', 'bg-amber-500/10');
+            showToast('Экран не погаснет, пока открыт Insarchik', 'success');
+            wakeLockSentinel.addEventListener('release', () => {
+              wakeLockSentinel = null;
+              btn.classList.remove('border-amber-500/50', 'text-amber-400', 'bg-amber-500/10');
+            });
+          }
+        } catch (e) {
+          showToast('Не удалось удержать экран активным', 'warn');
+        }
+      }
+
+      // ==================== RENDERING: FOCUS TAB ====================
+      function getSortedActiveTasks(nowMs) {
+        return state.tasks
+          .filter(t => isTaskAwake(t, nowMs))
+          .sort((a, b) => a.dueAt - b.dueAt);
+      }
+
+      function getSortedSleepingTasks(nowMs) {
+        return state.tasks
+          .filter(t => !t.done && !isTaskAwake(t, nowMs))
+          .sort((a, b) => a.dueAt - b.dueAt);
+      }
+
+      function getDoneTasks() {
+        return state.tasks
+          .filter(t => t.done)
+          .sort((a, b) => (b.completedAt || b.dueAt) - (a.completedAt || a.dueAt));
+      }
+
+      function renderFocusView() {
+        const nowMs = getNowMs();
+        const active = getSortedActiveTasks(nowMs);
+        const sleeping = getSortedSleepingTasks(nowMs);
+
+        const heroEl = document.getElementById('heroContainer');
+        if (active.length === 0) {
+          const nextSleep = sleeping[0];
+          const nextInfo = nextSleep
+            ? `Ближайшее задание «${escapeHtml(nextSleep.title)}» проснётся ${formatDateRu(getWakeUpTime(nextSleep), false)} (за ${nextSleep.revealDays} дн. до сдачи).`
+            : 'Впиши дедлайн в умный ввод выше или нажми «+» — дальние задания спрячутся до своей недели.';
+
+          heroEl.innerHTML = `
+            <div class="surface-card rounded-3xl p-7 text-center space-y-4">
+              <div class="w-14 h-14 mx-auto rounded-2xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400">
+                <i data-lucide="check-circle-2" class="w-7 h-7"></i>
+              </div>
+              <div class="space-y-1.5">
+                <h2 class="text-lg font-bold">Горизонт чист</h2>
+                <p class="text-xs text-[var(--text-secondary)] leading-relaxed max-w-xs mx-auto">${nextInfo}</p>
+              </div>
+              <button id="btnEmptyAdd" type="button" class="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold transition">
+                + Записать дедлайн
+              </button>
+            </div>
+          `;
+          document.getElementById('btnEmptyAdd').addEventListener('click', () => openFormModal());
+        } else {
+          const hero = active[0];
+          const diff = hero.dueAt - nowMs;
+          const urg = getUrgencyClass(diff);
+          const cat = CATEGORIES[hero.category] || CATEGORIES.other;
+
+          // Crystal-clear remaining time bar (how much of the prep window is LEFT!)
+          const windowDays = hero.revealDays > 0 ? hero.revealDays : 7;
+          const windowMs = windowDays * DAY_MS;
+          const remainPct = diff <= 0 ? 0 : Math.min(100, Math.max(2, Math.round((Math.min(diff, windowMs) / windowMs) * 100)));
+          const barLabel = diff <= 0
+            ? 'Время вышло'
+            : `Осталось ${remainPct}% из ${windowDays} дн.`;
+
+          const subTotal = (hero.subtasks || []).length;
+          const subDone = (hero.subtasks || []).filter(s => s.done).length;
+          const subBadge = subTotal > 0
+            ? `<span class="text-[11px] font-mono px-2 py-0.5 rounded-md surface-elevated text-[var(--text-secondary)]">Шаги ${subDone}/${subTotal}</span>`
+            : '';
+
+          const statusTag = diff <= 0
+            ? 'СРОК ВЫШЕЛ'
+            : diff <= 24 * HOUR_MS
+              ? 'ГОРИТ · МЕНЬШЕ СУТОК'
+              : diff <= 3 * DAY_MS
+                ? 'СКОРО СДАЧА'
+                : 'В РАБОТЕ';
+
+          heroEl.innerHTML = `
+            <div data-open-detail="${hero.id}" class="surface-card urgency-${urg} hero-glow-${urg} rounded-3xl p-5 sm:p-6 space-y-4 cursor-pointer relative overflow-hidden">
+              <div class="flex items-center justify-between gap-2">
+                <span class="inline-flex items-center gap-1.5 text-[11px] font-bold tracking-wider uppercase px-2.5 py-1 rounded-full"
+                  style="background: var(--urg-bg); color: var(--urg-color); border: 1px solid var(--urg-border);">
+                  <span class="w-1.5 h-1.5 rounded-full pulse-dot" style="background: var(--urg-color);"></span>
+                  ${statusTag}
+                </span>
+                <div class="flex items-center gap-1.5">
+                  ${subBadge}
+                  <span class="text-xs px-2 py-0.5 rounded-md surface-elevated">${cat.icon} ${cat.label}</span>
+                </div>
+              </div>
+
+              <div class="space-y-1.5">
+                <p class="text-xs text-[var(--text-secondary)] font-medium">До сдачи:</p>
+                <h2 class="text-xl sm:text-2xl font-bold leading-tight break-words">${escapeHtml(hero.title)}</h2>
+              </div>
+
+              <div class="py-2 space-y-1">
+                <div id="heroDigitalTimer" class="text-4xl sm:text-5xl font-black font-mono tabular-nums tracking-tight leading-none" style="color: var(--urg-color);">
+                  ${formatCountdownDigital(diff)}
+                </div>
+                <p id="heroHumanTimer" class="text-sm font-semibold text-[var(--text-primary)] pt-1">
+                  ${formatCountdownHuman(diff)}
+                </p>
+              </div>
+
+              <div class="space-y-1.5">
+                <div class="flex items-center justify-between text-[11px] text-[var(--text-secondary)]">
+                  <span>Срок: <strong class="text-[var(--text-primary)]">${formatDateRu(hero.dueAt)}</strong></span>
+                  <span class="font-mono">${barLabel}</span>
+                </div>
+                <div class="h-2 w-full rounded-full bg-[var(--bg-elevated)] overflow-hidden">
+                  <div class="h-full rounded-full transition-all duration-500" style="width: ${remainPct}%; background: var(--urg-color);"></div>
+                </div>
+              </div>
+
+              <div class="flex items-center justify-between gap-2 pt-1">
+                <button data-quick-done="${hero.id}" type="button" class="flex-1 py-2.5 px-3 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 hover:bg-emerald-500/25 text-xs font-bold flex items-center justify-center gap-1.5 transition">
+                  <i data-lucide="check" class="w-4 h-4"></i>
+                  Сдано
+                </button>
+                <button data-quick-ics="${hero.id}" type="button" title="Поставить 100% будильник в Android Календарь"
+                  class="py-2.5 px-3 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-300 hover:bg-amber-500/25 text-xs font-bold flex items-center justify-center gap-1.5 transition">
+                  <i data-lucide="bell-ring" class="w-3.5 h-3.5"></i>
+                  Напомнить
+                </button>
+                <button data-open-detail="${hero.id}" type="button" class="py-2.5 px-3 rounded-xl surface-elevated text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
+                  Детали
+                </button>
+              </div>
+            </div>
+          `;
+        }
+
+        // Secondary Active List
+        const listWrap = document.getElementById('activeListWrapper');
+        const listEl = document.getElementById('activeList');
+        const rest = active.slice(1);
+        if (rest.length > 0) {
+          listWrap.classList.remove('hidden');
+          document.getElementById('activeCountBadge').textContent = `${rest.length} ${pluralRu(rest.length, 'задача', 'задачи', 'задач')}`;
+          listEl.innerHTML = rest.map(task => {
+            const diff = task.dueAt - nowMs;
+            const urg = getUrgencyClass(diff);
+            const cat = CATEGORIES[task.category] || CATEGORIES.other;
+            const subTotal = (task.subtasks || []).length;
+            const subDone = (task.subtasks || []).filter(s => s.done).length;
+            return `
+              <div data-open-detail="${task.id}" class="surface-card urgency-${urg} rounded-2xl p-4 flex items-center justify-between gap-3 cursor-pointer hover:border-[var(--border-strong)]">
+                <div class="flex items-center gap-3 min-w-0">
+                  <div class="w-10 h-10 rounded-xl flex items-center justify-center text-base shrink-0" style="background: var(--urg-bg); border: 1px solid var(--urg-border);">
+                    ${cat.icon}
+                  </div>
+                  <div class="min-w-0">
+                    <h3 class="text-sm font-bold truncate">${escapeHtml(task.title)}</h3>
+                    <p class="text-xs font-mono font-semibold tabular-nums mt-0.5" data-live-task="${task.id}" style="color: var(--urg-color);">
+                      ${formatCountdownHuman(diff)}
+                    </p>
+                    <p class="text-[11px] text-[var(--text-muted)] mt-0.5">
+                      ${formatDateRu(task.dueAt)}${subTotal > 0 ? ` · шаги ${subDone}/${subTotal}` : ''}
+                    </p>
+                  </div>
+                </div>
+                <div class="flex items-center gap-1.5 shrink-0">
+                  <button data-quick-ics="${task.id}" type="button" title="100% Напоминание (.ics)"
+                    class="w-9 h-9 rounded-xl surface-elevated hover:bg-amber-500/20 hover:text-amber-300 flex items-center justify-center text-[var(--text-secondary)] transition">
+                    <i data-lucide="bell-ring" class="w-4 h-4"></i>
+                  </button>
+                  <button data-quick-done="${task.id}" type="button" title="Сдано"
+                    class="w-9 h-9 rounded-xl surface-elevated hover:bg-emerald-500/20 hover:text-emerald-400 flex items-center justify-center text-[var(--text-secondary)] transition">
+                    <i data-lucide="check" class="w-4 h-4"></i>
+                  </button>
+                </div>
+              </div>
+            `;
+          }).join('');
+        } else {
+          listWrap.classList.add('hidden');
+          listEl.innerHTML = '';
+        }
+
+        // Vault Teaser Pill
+        const teaserTitle = document.getElementById('vaultTeaserTitle');
+        const teaserSub = document.getElementById('vaultTeaserSub');
+        const navDot = document.getElementById('navVaultDot');
+        if (sleeping.length > 0) {
+          const next = sleeping[0];
+          const wakeMs = getWakeUpTime(next) - nowMs;
+          const wakeDays = Math.max(1, Math.ceil(wakeMs / DAY_MS));
+          teaserTitle.textContent = `В хранилище спит ${sleeping.length} ${pluralRu(sleeping.length, 'дедлайн', 'дедлайна', 'дедлайнов')}`;
+          teaserSub.textContent = `Ближайший («${next.title}») проснётся через ${wakeDays} ${pluralRu(wakeDays, 'день', 'дня', 'дней')}`;
+          navDot.textContent = sleeping.length;
+          navDot.classList.remove('hidden');
+        } else {
+          teaserTitle.textContent = 'Спящих дедлайнов нет';
+          teaserSub.textContent = 'Запиши дальние тесты и рефераты — напомним за неделю';
+          navDot.classList.add('hidden');
+        }
+
+        if (window.lucide) lucide.createIcons();
+      }
+
+      // ==================== RENDERING: VAULT TAB ====================
+      function renderVaultView() {
+        const nowMs = getNowMs();
+        const sleeping = getSortedSleepingTasks(nowMs);
+        const active = getSortedActiveTasks(nowMs);
+        const done = getDoneTasks();
+
+        document.getElementById('countSleeping').textContent = sleeping.length;
+        document.getElementById('countActive').textContent = active.length;
+        document.getElementById('countDone').textContent = done.length;
+
+        document.querySelectorAll('.vault-filter-btn').forEach(btn => {
+          const isSelected = btn.dataset.vaultFilter === state.vaultFilter;
+          btn.className = `vault-filter-btn py-2 rounded-xl text-xs font-semibold transition ${
+            isSelected
+              ? 'bg-indigo-600 text-white shadow-sm'
+              : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+          }`;
+        });
+
+        const explain = document.getElementById('vaultExplainStrip');
+        explain.classList.toggle('hidden', state.vaultFilter !== 'sleeping');
+
+        let items = state.vaultFilter === 'sleeping' ? sleeping : state.vaultFilter === 'active' ? active : done;
+        const q = state.vaultSearch.trim().toLowerCase();
+        if (q) {
+          items = items.filter(t =>
+            t.title.toLowerCase().includes(q) ||
+            (t.note || '').toLowerCase().includes(q) ||
+            (CATEGORIES[t.category]?.label || '').toLowerCase().includes(q)
+          );
+        }
+
+        const container = document.getElementById('vaultList');
+        if (items.length === 0) {
+          container.innerHTML = `
+            <div class="surface-card rounded-2xl p-8 text-center space-y-2">
+              <p class="text-sm font-semibold text-[var(--text-secondary)]">Здесь пока пусто</p>
+              <p class="text-xs text-[var(--text-muted)]">${q ? 'Попробуй другой запрос' : 'Нажми «+» внизу, чтобы добавить дедлайн'}</p>
+            </div>
+          `;
+          return;
+        }
+
+        container.innerHTML = items.map(task => {
+          const cat = CATEGORIES[task.category] || CATEGORIES.other;
+          const diff = task.dueAt - nowMs;
+          const wakeTs = getWakeUpTime(task);
+          const wakeInDays = Math.max(1, Math.ceil((wakeTs - nowMs) / DAY_MS));
+
+          let metaLine = '';
+          let rightAction = '';
+          if (task.done) {
+            metaLine = `Сдано · срок был ${formatDateRu(task.dueAt)}`;
+            rightAction = `
+              <button data-restore-task="${task.id}" type="button" class="px-2.5 py-1.5 rounded-lg surface-elevated text-[11px] font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] shrink-0">
+                Вернуть
+              </button>
+            `;
+          } else if (state.vaultFilter === 'sleeping') {
+            metaLine = `Скрыто · проснётся через ${wakeInDays} ${pluralRu(wakeInDays, 'день', 'дня', 'дней')} (${formatDateRu(wakeTs, false)})`;
+            rightAction = `
+              <button data-wake-now="${task.id}" type="button" class="px-2.5 py-1.5 rounded-lg bg-indigo-500/15 border border-indigo-500/30 text-indigo-400 text-[11px] font-semibold hover:bg-indigo-500/25 shrink-0">
+                Разбудить
+              </button>
+            `;
+          } else {
+            metaLine = `В фокусе · осталось ${formatCountdownHuman(diff)}`;
+            rightAction = `
+              <button data-quick-done="${task.id}" type="button" class="px-2.5 py-1.5 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 text-[11px] font-semibold shrink-0">
+                Сдано
+              </button>
+            `;
+          }
+
+          return `
+            <div data-open-detail="${task.id}" class="surface-card rounded-2xl p-4 flex items-center justify-between gap-3 cursor-pointer hover:border-[var(--border-strong)]">
+              <div class="flex items-start gap-3 min-w-0">
+                <div class="w-9 h-9 rounded-xl surface-elevated flex items-center justify-center text-base shrink-0 mt-0.5 ${task.done ? 'opacity-50' : ''}">
+                  ${cat.icon}
+                </div>
+                <div class="min-w-0">
+                  <h3 class="text-sm font-bold truncate ${task.done ? 'line-through text-[var(--text-muted)]' : ''}">${escapeHtml(task.title)}</h3>
+                  <p class="text-[11px] text-indigo-400 font-medium mt-0.5">${metaLine}</p>
+                  <p class="text-[11px] text-[var(--text-muted)] mt-0.5">
+                    Дедлайн: ${formatDateRu(task.dueAt)} · показ за ${task.revealDays === 0 ? 'всё время' : task.revealDays + ' дн.'}
+                  </p>
+                </div>
+              </div>
+              ${rightAction}
+            </div>
+          `;
+        }).join('');
+
+        if (window.lucide) lucide.createIcons();
+      }
+
+      // ==================== ALARM CENTER MODAL ====================
+      function openAlarmCenter() {
+        const listEl = document.getElementById('alarmTaskList');
+        const undone = state.tasks.filter(t => !t.done).sort((a, b) => a.dueAt - b.dueAt);
+
+        if (undone.length === 0) {
+          listEl.innerHTML = `<p class="text-xs text-[var(--text-muted)] text-center py-4">Нет активных или спящих дедлайнов.</p>`;
+        } else {
+          listEl.innerHTML = undone.map(task => {
+            const cat = CATEGORIES[task.category] || CATEGORIES.other;
+            const gcal = buildGoogleCalendarUrl(task);
+            return `
+              <div class="surface-elevated rounded-2xl p-3 flex items-center justify-between gap-2">
+                <div class="min-w-0">
+                  <p class="text-xs font-bold truncate">${cat.icon} ${escapeHtml(task.title)}</p>
+                  <p class="text-[11px] text-[var(--text-secondary)] mt-0.5">${formatDateRu(task.dueAt)} · будильник за ${task.revealDays || 7} дн.</p>
+                </div>
+                <div class="flex items-center gap-1.5 shrink-0">
+                  <button data-quick-ics="${task.id}" type="button" class="px-2.5 py-1.5 rounded-lg bg-amber-500/20 text-amber-300 text-[11px] font-bold hover:bg-amber-500/30">
+                    .ics
+                  </button>
+                  <a href="${gcal}" target="_blank" rel="noopener noreferrer" class="px-2.5 py-1.5 rounded-lg bg-indigo-500/20 text-indigo-300 text-[11px] font-bold hover:bg-indigo-500/30">
+                    GCal
+                  </a>
+                </div>
+              </div>
+            `;
+          }).join('');
+        }
+
+        document.getElementById('modalAlarmCenter').classList.add('open');
+        if (window.lucide) lucide.createIcons();
+      }
+
+      function closeAlarmCenter() {
+        document.getElementById('modalAlarmCenter').classList.remove('open');
+      }
+
+      // ==================== LIVE 1-SECOND TICK ====================
+      function updateLiveTimers() {
+        const nowMs = getNowMs();
+        const nowDate = new Date(nowMs);
+
+        document.getElementById('headerDateLabel').textContent = nowDate.toLocaleDateString('ru-RU', {
+          weekday: 'short', day: 'numeric', month: 'long'
+        });
+
+        const eodHour = Number(state.settings.endOfDayHour) || 24;
+        const eodDate = new Date(nowDate);
+        if (eodHour === 24) {
+          eodDate.setHours(23, 59, 59, 999);
+        } else if (eodHour <= 4) {
+          if (nowDate.getHours() >= eodHour) {
+            eodDate.setDate(eodDate.getDate() + 1);
+          }
+          eodDate.setHours(eodHour, 0, 0, 0);
+        } else {
+          eodDate.setHours(eodHour, 0, 0, 0);
+          if (eodDate.getTime() <= nowMs) {
+            eodDate.setDate(eodDate.getDate() + 1);
+          }
+        }
+        const eodDiff = Math.max(0, eodDate.getTime() - nowMs);
+        const eh = Math.floor(eodDiff / HOUR_MS);
+        const em = Math.floor((eodDiff % HOUR_MS) / MIN_MS);
+        const es = Math.floor((eodDiff % MIN_MS) / 1000);
+        const eodStr = `${String(eh).padStart(2, '0')}ч ${String(em).padStart(2, '0')}м ${String(es).padStart(2, '0')}с`;
+        const dayPassedPct = Math.min(100, Math.max(0, Math.round(((24 * HOUR_MS - Math.min(24 * HOUR_MS, eodDiff)) / (24 * HOUR_MS)) * 100)));
+
+        document.getElementById('eodCountdown').textContent = eodStr;
+        document.getElementById('eodPercent').textContent = `прошло ${dayPassedPct}%`;
+        document.getElementById('eodProgressBar').style.width = `${dayPassedPct}%`;
+
+        const active = getSortedActiveTasks(nowMs);
+        if (active.length > 0) {
+          const hero = active[0];
+          const diff = hero.dueAt - nowMs;
+          const heroDig = document.getElementById('heroDigitalTimer');
+          const heroHum = document.getElementById('heroHumanTimer');
+          if (heroDig) heroDig.textContent = formatCountdownDigital(diff);
+          if (heroHum) heroHum.textContent = formatCountdownHuman(diff);
+
+          active.forEach(t => {
+            if (!notifiedAwakeIds.has(t.id) && state.simOffsetDays === 0) {
+              notifiedAwakeIds.add(t.id);
+            }
+          });
+        }
+
+        document.querySelectorAll('[data-live-task]').forEach(el => {
+          const t = state.tasks.find(x => x.id === el.dataset.liveTask);
+          if (t) el.textContent = formatCountdownHuman(t.dueAt - nowMs);
+        });
+
+        if (state.selectedDetailId) {
+          const dt = state.tasks.find(x => x.id === state.selectedDetailId);
+          if (dt) {
+            const detEl = document.getElementById('detailCountdown');
+            if (detEl) detEl.textContent = dt.done ? 'Выполнено ✓' : formatCountdownDigital(dt.dueAt - nowMs);
+          }
+        }
+      }
+
+      // ==================== MODALS: FORM & DETAIL ====================
+      let currentFormCategory = 'project';
+
+      function updateFormChips() {
+        document.querySelectorAll('.cat-chip').forEach(btn => {
+          const active = btn.dataset.cat === currentFormCategory;
+          btn.className = `cat-chip px-3 py-1.5 rounded-xl text-xs font-semibold border transition ${
+            active
+              ? 'bg-indigo-600 text-white border-indigo-500'
+              : 'surface-elevated text-[var(--text-secondary)] border-[var(--border-subtle)]'
+          }`;
+        });
+      }
+
+      function updateRevealChips(days) {
+        document.getElementById('inputRevealDays').value = days;
+        document.getElementById('revealPreviewBadge').textContent = days === 0 ? 'Сразу' : `${days} дн.`;
+        document.querySelectorAll('.reveal-chip').forEach(btn => {
+          const active = Number(btn.dataset.reveal) === Number(days);
+          btn.className = `reveal-chip px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition ${
+            active
+              ? 'bg-indigo-600 text-white border-indigo-400'
+              : 'bg-[var(--bg-card)] text-indigo-200 border-indigo-500/25'
+          }`;
+        });
+        updateRevealHint();
+      }
+
+      function updateRevealHint() {
+        const dueVal = document.getElementById('inputDueDate').value;
+        const revealDays = Number(document.getElementById('inputRevealDays').value) || 0;
+        const hintEl = document.getElementById('revealHintText');
+        const warnBox = document.getElementById('overloadWarning');
+        const warnText = document.getElementById('overloadWarningText');
+
+        if (!dueVal) {
+          hintEl.textContent = '';
+          warnBox.classList.add('hidden');
+          return;
+        }
+        const dueMs = new Date(dueVal).getTime();
+        const nowMs = getNowMs();
+        const wakeMs = dueMs - revealDays * DAY_MS;
+
+        if (revealDays === 0 || wakeMs <= nowMs) {
+          hintEl.textContent = 'Появится на главном экране сразу после сохранения.';
+        } else {
+          hintEl.textContent = `Спрячется в «Хранилище» и сам появится на главном экране ${formatDateRu(wakeMs, false)}.`;
+        }
+
+        const editId = document.getElementById('inputId').value;
+        const nearby = state.tasks.filter(t => !t.done && t.id !== editId && Math.abs(t.dueAt - dueMs) <= 3 * DAY_MS);
+        if (nearby.length >= 2) {
+          warnBox.classList.remove('hidden');
+          warnText.textContent = `На эту неделю уже выпадает ${nearby.length} других дедлайна — советуем включить показ за 14 дней.`;
+        } else {
+          warnBox.classList.add('hidden');
+        }
+      }
+
+      function openFormModal(task = null) {
+        const modal = document.getElementById('modalForm');
+        const delBtn = document.getElementById('btnDeleteInForm');
+        if (task) {
+          document.getElementById('formTitle').textContent = 'Редактировать дедлайн';
+          document.getElementById('inputId').value = task.id;
+          document.getElementById('inputTitle').value = task.title;
+          document.getElementById('inputDueDate').value = toDatetimeLocalValue(task.dueAt);
+          document.getElementById('inputNote').value = task.note || '';
+          document.getElementById('inputSubtasks').value = (task.subtasks || []).map(s => s.text).join('\n');
+          currentFormCategory = task.category || 'project';
+          updateRevealChips(task.revealDays != null ? task.revealDays : state.settings.defaultRevealDays);
+          delBtn.classList.remove('hidden');
+        } else {
+          document.getElementById('formTitle').textContent = 'Новый дедлайн';
+          document.getElementById('inputId').value = '';
+          document.getElementById('inputTitle').value = '';
+          const defaultDue = getNowMs() + 14 * DAY_MS;
+          const d = new Date(defaultDue);
+          d.setHours(18, 0, 0, 0);
+          document.getElementById('inputDueDate').value = toDatetimeLocalValue(d.getTime());
+          document.getElementById('inputNote').value = '';
+          document.getElementById('inputSubtasks').value = '';
+          currentFormCategory = 'essay';
+          updateRevealChips(state.settings.defaultRevealDays);
+          delBtn.classList.add('hidden');
+        }
+        updateFormChips();
+        updateRevealHint();
+        modal.classList.add('open');
+        setTimeout(() => document.getElementById('inputTitle').focus(), 200);
+      }
+
+      function closeFormModal() {
+        document.getElementById('modalForm').classList.remove('open');
+      }
+
+      function openDetailModal(taskId) {
+        const task = state.tasks.find(t => t.id === taskId);
+        if (!task) return;
+        state.selectedDetailId = taskId;
+        const nowMs = getNowMs();
+        const cat = CATEGORIES[task.category] || CATEGORIES.other;
+        const awake = isTaskAwake(task, nowMs);
+
+        document.getElementById('detailCatBadge').textContent = `${cat.icon} ${cat.label}`;
+        const statusEl = document.getElementById('detailStatusBadge');
+        if (task.done) {
+          statusEl.textContent = 'Сдано';
+          statusEl.className = 'text-[11px] font-semibold px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-400';
+        } else if (awake) {
+          statusEl.textContent = 'На главном экране';
+          statusEl.className = 'text-[11px] font-semibold px-2 py-0.5 rounded-md bg-indigo-500/15 text-indigo-400';
+        } else {
+          statusEl.textContent = 'Спит в хранилище';
+          statusEl.className = 'text-[11px] font-semibold px-2 py-0.5 rounded-md bg-zinc-500/20 text-zinc-300';
+        }
+
+        document.getElementById('detailTitle').textContent = task.title;
+        document.getElementById('detailCountdown').textContent = task.done ? 'Выполнено ✓' : formatCountdownDigital(task.dueAt - nowMs);
+        document.getElementById('detailDueMeta').textContent = `Сдача: ${formatDateRu(task.dueAt)} · Показ за ${task.revealDays === 0 ? 'всё время' : task.revealDays + ' дн.'}`;
+
+        document.getElementById('btnDetailGcal').href = buildGoogleCalendarUrl(task);
+
+        const noteWrap = document.getElementById('detailNoteWrap');
+        if (task.note && task.note.trim()) {
+          noteWrap.classList.remove('hidden');
+          document.getElementById('detailNoteText').textContent = task.note;
+        } else {
+          noteWrap.classList.add('hidden');
+        }
+
+        renderDetailSubtasks(task);
+
+        document.getElementById('detailDoneLabel').textContent = task.done ? 'Вернуть в работу' : 'Сдано!';
+
+        const wakeBtn = document.getElementById('btnDetailWakeToggle');
+        if (!task.done && !awake) {
+          wakeBtn.classList.remove('hidden');
+          document.getElementById('detailWakeLabel').textContent = 'Разбудить сейчас на главный экран';
+        } else if (!task.done && task.forceVisible) {
+          wakeBtn.classList.remove('hidden');
+          document.getElementById('detailWakeLabel').textContent = 'Вернуть обратно в спячку';
+        } else {
+          wakeBtn.classList.add('hidden');
+        }
+
+        document.getElementById('modalDetail').classList.add('open');
+        if (window.lucide) lucide.createIcons();
+      }
+
+      function renderDetailSubtasks(task) {
+        const listEl = document.getElementById('detailSubtasksList');
+        const subs = task.subtasks || [];
+        const doneCount = subs.filter(s => s.done).length;
+        document.getElementById('detailSubProgress').textContent = subs.length > 0 ? `${doneCount} / ${subs.length}` : 'Нет шагов';
+
+        if (subs.length === 0) {
+          listEl.innerHTML = `<p class="text-xs text-[var(--text-muted)] py-1">Разбей задание на 2–3 простых шага, чтобы легче начать.</p>`;
+          return;
+        }
+
+        listEl.innerHTML = subs.map(s => `
+          <div class="flex items-center justify-between gap-2 px-3 py-2 rounded-xl surface-elevated">
+            <button data-toggle-sub="${s.id}" type="button" class="flex-1 flex items-center gap-2.5 text-left min-w-0">
+              <span class="w-4 h-4 rounded-md border flex items-center justify-center shrink-0 ${s.done ? 'bg-indigo-600 border-indigo-500 text-white' : 'border-[var(--border-strong)]'}">
+                ${s.done ? '✓' : ''}
+              </span>
+              <span class="text-xs truncate ${s.done ? 'line-through text-[var(--text-muted)]' : ''}">${escapeHtml(s.text)}</span>
+            </button>
+            <button data-del-sub="${s.id}" type="button" class="text-[var(--text-muted)] hover:text-red-400 p-1">
+              <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+            </button>
+          </div>
+        `).join('');
+        if (window.lucide) lucide.createIcons();
+      }
+
+      function closeDetailModal() {
+        document.getElementById('modalDetail').classList.remove('open');
+        state.selectedDetailId = null;
+      }
+
+      function openConfirm(title, message, onConfirm) {
+        document.getElementById('confirmTitle').textContent = title;
+        document.getElementById('confirmMessage').textContent = message;
+        confirmCallback = onConfirm;
+        document.getElementById('modalConfirm').classList.add('open');
+      }
+
+      function closeConfirm() {
+        document.getElementById('modalConfirm').classList.remove('open');
+        confirmCallback = null;
+      }
+
+      // ==================== MUTATIONS ====================
+      function completeTask(taskId) {
+        const task = state.tasks.find(t => t.id === taskId);
+        if (!task) return;
+        task.done = !task.done;
+        task.completedAt = task.done ? getNowMs() : null;
+        saveState();
+        renderAll();
+        if (task.done) {
+          vibrate([25, 30, 40]);
+          playChime();
+          showToast(`Отлично! «${task.title}» отмечено сданным`, 'success');
+          if (typeof window.confetti === 'function') {
+            window.confetti({ particleCount: 55, spread: 60, origin: { y: 0.72 } });
+          }
+        } else {
+          showToast(`«${task.title}» возвращено в работу`, 'info');
+        }
+      }
+
+      function wakeTaskNow(taskId) {
+        const task = state.tasks.find(t => t.id === taskId);
+        if (!task) return;
+        task.forceVisible = !task.forceVisible;
+        saveState();
+        renderAll();
+        showToast(task.forceVisible ? `«${task.title}» выведено на главный экран` : `«${task.title}» возвращено в хранилище`, 'info');
+      }
+
+      function deleteTask(taskId) {
+        state.tasks = state.tasks.filter(t => t.id !== taskId);
+        saveState();
+        closeFormModal();
+        closeDetailModal();
+        renderAll();
+        showToast('Дедлайн удалён', 'info');
+      }
+
+      // ==================== NAVIGATION & THEME ====================
+      function switchTab(tab, silent = false) {
+        state.activeTab = tab;
+        document.getElementById('viewFocus').classList.toggle('hidden', tab !== 'focus');
+        document.getElementById('viewVault').classList.toggle('hidden', tab !== 'vault');
+        document.getElementById('viewSettings').classList.toggle('hidden', tab !== 'settings');
+
+        document.querySelectorAll('.nav-tab').forEach(btn => {
+          const active = btn.dataset.tab === tab;
+          btn.classList.toggle('text-indigo-400', active);
+          btn.classList.toggle('text-[var(--text-secondary)]', !active);
+        });
+        if (!silent) vibrate(8);
+        renderAll();
+      }
+
+      function applyTheme() {
+        const html = document.documentElement;
+        const isLight = state.settings.theme === 'light';
+        html.classList.toggle('light', isLight);
+        html.classList.toggle('dark', !isLight);
+        document.querySelector('meta[name="theme-color"]').setAttribute('content', isLight ? '#f4f5f7' : '#07070a');
+        document.getElementById('themeLabel').textContent = isLight ? 'Светлая' : 'Тёмная';
+        document.getElementById('themeIcon').setAttribute('data-lucide', isLight ? 'sun' : 'moon');
+        if (window.lucide) lucide.createIcons();
+      }
+
+      function renderTimeMachineUI() {
+        const days = state.simOffsetDays;
+        document.getElementById('timeMachineSlider').value = days;
+        document.getElementById('simDaysReadout').textContent = `+${days} дн.`;
+        const banner = document.getElementById('timeTravelBanner');
+        if (days > 0) {
+          const targetDate = formatDateRu(getNowMs(), false);
+          document.getElementById('simDateTarget').textContent = targetDate;
+          document.getElementById('timeTravelText').textContent = `Машина времени: +${days} ${pluralRu(days, 'день', 'дня', 'дней')} (${targetDate})`;
+          banner.classList.remove('hidden');
+        } else {
+          document.getElementById('simDateTarget').textContent = 'Реальное время';
+          banner.classList.add('hidden');
+        }
+      }
+
+      function renderAll() {
+        renderFocusView();
+        renderVaultView();
+        renderTimeMachineUI();
+        updateLiveTimers();
+      }
+
+      // ==================== SMART INPUT ACTIONS ====================
+      function updateSmartPreview() {
+        const val = document.getElementById('smartInput').value;
+        const box = document.getElementById('smartPreview');
+        if (!val.trim()) {
+          box.classList.add('hidden');
+          return;
+        }
+        const parsed = parseSmartInput(val);
+        if (!parsed) {
+          box.classList.add('hidden');
+          return;
+        }
+        const cat = CATEGORIES[parsed.category] || CATEGORIES.other;
+        document.getElementById('smartPreviewText').textContent = `${cat.icon} ${parsed.title}`;
+        document.getElementById('smartPreviewDate').textContent = `${formatDateRu(parsed.dueAt)}${parsed.dateParsed ? '' : ' (+7д)'}`;
+        box.classList.remove('hidden');
+      }
+
+      function submitSmartInput() {
+        const input = document.getElementById('smartInput');
+        const parsed = parseSmartInput(input.value);
+        if (!parsed) {
+          showToast('Напиши задачу, например: «Реферат 20 декабря»', 'warn');
+          return;
+        }
+        const newTask = {
+          id: 't_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+          title: parsed.title,
+          category: parsed.category,
+          dueAt: parsed.dueAt,
+          revealDays: parsed.revealDays,
+          forceVisible: false,
+          done: false,
+          note: '',
+          subtasks: [],
+          createdAt: getNowMs()
+        };
+        state.tasks.push(newTask);
+        saveState();
+        input.value = '';
+        updateSmartPreview();
+        renderAll();
+        vibrate(15);
+        const awakeNow = isTaskAwake(newTask, getNowMs());
+        showToast(
+          awakeNow
+            ? `Добавлено в фокус: «${newTask.title}» (${formatDateRu(newTask.dueAt)})`
+            : `Спрятано в Хранилище · проснётся за ${newTask.revealDays} дн. до ${formatDateRu(newTask.dueAt, false)}`,
+          'success'
+        );
+      }
+
+      // ==================== EVENT WIRING ====================
+      function bindEvents() {
+        document.querySelectorAll('.nav-tab').forEach(btn => {
+          btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+        });
+
+        document.getElementById('btnJumpToVault').addEventListener('click', () => {
+          state.vaultFilter = 'sleeping';
+          switchTab('vault');
+        });
+
+        // Header buttons
+        document.getElementById('btnWakeLock').addEventListener('click', toggleWakeLock);
+        document.getElementById('btnOpenAlarmCenter').addEventListener('click', openAlarmCenter);
+        document.getElementById('btnOpenAddModal').addEventListener('click', () => openFormModal());
+
+        // Smart Input
+        document.getElementById('smartInput').addEventListener('input', updateSmartPreview);
+        document.getElementById('smartInput').addEventListener('keydown', (e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            submitSmartInput();
+          }
+        });
+        document.getElementById('btnSmartAdd').addEventListener('click', submitSmartInput);
+
+        // Alarm Center Modal
+        document.getElementById('btnCloseAlarmCenter').addEventListener('click', closeAlarmCenter);
+        document.getElementById('modalAlarmCenter').addEventListener('click', (e) => {
+          if (e.target === e.currentTarget) closeAlarmCenter();
+        });
+        document.getElementById('btnAlarmExportAll').addEventListener('click', () => {
+          const undone = state.tasks.filter(t => !t.done);
+          downloadIcs(undone, 'insarchik-all-deadlines.ics');
+        });
+        document.getElementById('btnExportAllIcs').addEventListener('click', () => {
+          const undone = state.tasks.filter(t => !t.done);
+          downloadIcs(undone, 'insarchik-all-deadlines.ics');
+        });
+
+        // Vault filters & search
+        document.querySelectorAll('.vault-filter-btn').forEach(btn => {
+          btn.addEventListener('click', () => {
+            state.vaultFilter = btn.dataset.vaultFilter;
+            renderVaultView();
+          });
+        });
+
+        document.getElementById('vaultSearchInput').addEventListener('input', (e) => {
+          state.vaultSearch = e.target.value;
+          renderVaultView();
+        });
+
+        // Delegated clicks for cards & quick actions
+        document.body.addEventListener('click', (e) => {
+          const quickIcs = e.target.closest('[data-quick-ics]');
+          if (quickIcs) {
+            e.stopPropagation();
+            const task = state.tasks.find(t => t.id === quickIcs.dataset.quickIcs);
+            if (task) downloadIcs([task], `insarchik-${task.id}.ics`);
+            return;
+          }
+          const quickDone = e.target.closest('[data-quick-done]');
+          if (quickDone) {
+            e.stopPropagation();
+            completeTask(quickDone.dataset.quickDone);
+            return;
+          }
+          const wakeBtn = e.target.closest('[data-wake-now]');
+          if (wakeBtn) {
+            e.stopPropagation();
+            wakeTaskNow(wakeBtn.dataset.wakeNow);
+            return;
+          }
+          const restoreBtn = e.target.closest('[data-restore-task]');
+          if (restoreBtn) {
+            e.stopPropagation();
+            completeTask(restoreBtn.dataset.restoreTask);
+            return;
+          }
+          const openDet = e.target.closest('[data-open-detail]');
+          if (openDet) {
+            openDetailModal(openDet.dataset.openDetail);
+            return;
+          }
+        });
+
+        // Form Modal events
+        document.getElementById('btnCloseForm').addEventListener('click', closeFormModal);
+        document.getElementById('modalForm').addEventListener('click', (e) => {
+          if (e.target === e.currentTarget) closeFormModal();
+        });
+
+        document.querySelectorAll('.cat-chip').forEach(btn => {
+          btn.addEventListener('click', () => {
+            currentFormCategory = btn.dataset.cat;
+            updateFormChips();
+          });
+        });
+
+        document.querySelectorAll('.quick-date-btn').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const days = Number(btn.dataset.quickDays);
+            const d = new Date(getNowMs() + days * DAY_MS);
+            d.setHours(18, 0, 0, 0);
+            document.getElementById('inputDueDate').value = toDatetimeLocalValue(d.getTime());
+            updateRevealHint();
+          });
+        });
+
+        document.querySelectorAll('.reveal-chip').forEach(btn => {
+          btn.addEventListener('click', () => updateRevealChips(Number(btn.dataset.reveal)));
+        });
+
+        document.getElementById('inputDueDate').addEventListener('change', updateRevealHint);
+
+        document.getElementById('deadlineForm').addEventListener('submit', (e) => {
+          e.preventDefault();
+          const id = document.getElementById('inputId').value;
+          const title = document.getElementById('inputTitle').value.trim();
+          const dueVal = document.getElementById('inputDueDate').value;
+          const revealDays = Number(document.getElementById('inputRevealDays').value) || 0;
+          const note = document.getElementById('inputNote').value.trim();
+          const rawSubs = document.getElementById('inputSubtasks').value
+            .split('\n')
+            .map(s => s.trim())
+            .filter(Boolean);
+
+          if (!title || !dueVal) {
+            showToast('Заполни название и дату сдачи', 'warn');
+            return;
+          }
+
+          const dueAt = new Date(dueVal).getTime();
+          if (isNaN(dueAt)) {
+            showToast('Некорректная дата', 'error');
+            return;
+          }
+
+          if (id) {
+            const existing = state.tasks.find(t => t.id === id);
+            if (existing) {
+              existing.title = title;
+              existing.category = currentFormCategory;
+              existing.dueAt = dueAt;
+              existing.revealDays = revealDays;
+              existing.note = note;
+              const oldMap = new Map((existing.subtasks || []).map(s => [s.text, s.done]));
+              existing.subtasks = rawSubs.map((text, idx) => ({
+                id: 'sub_' + Date.now() + '_' + idx,
+                text,
+                done: oldMap.get(text) || false
+              }));
+            }
+            showToast('Дедлайн обновлён', 'success');
+          } else {
+            const newTask = {
+              id: 't_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+              title,
+              category: currentFormCategory,
+              dueAt,
+              revealDays,
+              forceVisible: false,
+              done: false,
+              note,
+              subtasks: rawSubs.map((text, idx) => ({
+                id: 'sub_' + Date.now() + '_' + idx,
+                text,
+                done: false
+              })),
+              createdAt: getNowMs()
+            };
+            state.tasks.push(newTask);
+            const awakeNow = isTaskAwake(newTask, getNowMs());
+            showToast(
+              awakeNow
+                ? 'Добавлено на главный экран фокуса'
+                : `Спрятано в Хранилище · напомним за ${revealDays} дн.`,
+              'success'
+            );
+          }
+
+          saveState();
+          closeFormModal();
+          renderAll();
+          vibrate(15);
+        });
+
+        document.getElementById('btnDeleteInForm').addEventListener('click', () => {
+          const id = document.getElementById('inputId').value;
+          if (!id) return;
+          openConfirm('Удалить дедлайн?', 'Задача будет удалена без возможности восстановления.', () => deleteTask(id));
+        });
+
+        // Detail Modal events
+        document.getElementById('btnCloseDetail').addEventListener('click', closeDetailModal);
+        document.getElementById('modalDetail').addEventListener('click', (e) => {
+          if (e.target === e.currentTarget) closeDetailModal();
+        });
+
+        document.getElementById('btnDetailIcs').addEventListener('click', () => {
+          const task = state.tasks.find(t => t.id === state.selectedDetailId);
+          if (task) downloadIcs([task], `insarchik-${task.id}.ics`);
+        });
+
+        document.getElementById('detailSubtasksList').addEventListener('click', (e) => {
+          const task = state.tasks.find(t => t.id === state.selectedDetailId);
+          if (!task) return;
+          const toggleBtn = e.target.closest('[data-toggle-sub]');
+          if (toggleBtn) {
+            const sub = (task.subtasks || []).find(s => s.id === toggleBtn.dataset.toggleSub);
+            if (sub) {
+              sub.done = !sub.done;
+              saveState();
+              renderDetailSubtasks(task);
+              renderFocusView();
+              vibrate(8);
+            }
+            return;
+          }
+          const delBtn = e.target.closest('[data-del-sub]');
+          if (delBtn) {
+            task.subtasks = (task.subtasks || []).filter(s => s.id !== delBtn.dataset.delSub);
+            saveState();
+            renderDetailSubtasks(task);
+            renderFocusView();
+          }
+        });
+
+        document.getElementById('btnAddQuickSubtask').addEventListener('click', () => {
+          const input = document.getElementById('quickSubtaskInput');
+          const text = input.value.trim();
+          const task = state.tasks.find(t => t.id === state.selectedDetailId);
+          if (!text || !task) return;
+          task.subtasks = task.subtasks || [];
+          task.subtasks.push({ id: 'sub_' + Date.now(), text, done: false });
+          input.value = '';
+          saveState();
+          renderDetailSubtasks(task);
+          renderFocusView();
+        });
+
+        document.getElementById('quickSubtaskInput').addEventListener('keydown', (e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            document.getElementById('btnAddQuickSubtask').click();
+          }
+        });
+
+        document.getElementById('btnDetailToggleDone').addEventListener('click', () => {
+          if (!state.selectedDetailId) return;
+          const id = state.selectedDetailId;
+          closeDetailModal();
+          completeTask(id);
+        });
+
+        document.getElementById('btnDetailEdit').addEventListener('click', () => {
+          const task = state.tasks.find(t => t.id === state.selectedDetailId);
+          closeDetailModal();
+          if (task) openFormModal(task);
+        });
+
+        document.getElementById('btnDetailWakeToggle').addEventListener('click', () => {
+          if (!state.selectedDetailId) return;
+          const id = state.selectedDetailId;
+          wakeTaskNow(id);
+          openDetailModal(id);
+        });
+
+        // Confirm Modal
+        document.getElementById('btnConfirmCancel').addEventListener('click', closeConfirm);
+        document.getElementById('btnConfirmOk').addEventListener('click', () => {
+          if (typeof confirmCallback === 'function') confirmCallback();
+          closeConfirm();
+        });
+
+        // Settings & Time Machine
+        document.getElementById('timeMachineSlider').addEventListener('input', (e) => {
+          state.simOffsetDays = Number(e.target.value) || 0;
+          renderAll();
+        });
+
+        document.getElementById('btnResetTimeTravel').addEventListener('click', () => {
+          state.simOffsetDays = 0;
+          renderAll();
+          showToast('Вернулись в реальное время', 'info');
+        });
+
+        document.getElementById('settingDefaultHorizon').addEventListener('change', (e) => {
+          state.settings.defaultRevealDays = Number(e.target.value) || 7;
+          saveState();
+          showToast(`По умолчанию новые задачи будут появляться за ${state.settings.defaultRevealDays} дн.`, 'success');
+        });
+
+        document.getElementById('settingEndOfDay').addEventListener('change', (e) => {
+          state.settings.endOfDayHour = Number(e.target.value) || 24;
+          saveState();
+          updateLiveTimers();
+          showToast('Время конца дня обновлено', 'success');
+        });
+
+        document.getElementById('btnToggleTheme').addEventListener('click', () => {
+          state.settings.theme = state.settings.theme === 'dark' ? 'light' : 'dark';
+          saveState();
+          applyTheme();
+        });
+
+        document.getElementById('btnTestNotification').addEventListener('click', async () => {
+          playChime();
+          vibrate([30, 40, 30]);
+          if ('Notification' in window) {
+            try {
+              const perm = await Notification.requestPermission();
+              if (perm === 'granted') {
+                new Notification('Insarchik · Анти-календарь', {
+                  body: 'Уведомления работают! Для 100% гарантии в фоне нажми «Все в календарь (.ics)».'
+                });
+                document.getElementById('notifStatusText').textContent = 'Системные пуши браузера разрешены';
+                showToast('Уведомление отправлено!', 'success');
+                return;
+              }
+            } catch (e) {}
+          }
+          showToast('Звуковой сигнал работает! Для фоновых пушей жми «Все в календарь (.ics)».', 'success');
+        });
+
+        // Export / Import JSON
+        document.getElementById('btnExportJson').addEventListener('click', () => {
+          const payload = JSON.stringify({ tasks: state.tasks, settings: state.settings }, null, 2);
+          try {
+            const blob = new Blob([payload], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `insarchik-backup-${new Date().toISOString().slice(0, 10)}.json`;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            URL.revokeObjectURL(url);
+            showToast('Бэкап сохранён в файл JSON', 'success');
+          } catch (e) {
+            showToast('Не удалось скачать файл', 'error');
+          }
+        });
+
+        document.getElementById('btnImportJson').addEventListener('click', () => {
+          document.getElementById('importFileInput').click();
+        });
+
+        document.getElementById('importFileInput').addEventListener('change', (e) => {
+          const file = e.target.files[0];
+          if (!file) return;
+          const reader = new FileReader();
+          reader.onload = () => {
+            try {
+              const parsed = JSON.parse(reader.result);
+              if (Array.isArray(parsed.tasks)) {
+                state.tasks = parsed.tasks;
+                if (parsed.settings) state.settings = { ...state.settings, ...parsed.settings };
+                saveState();
+                applyTheme();
+                syncSettingsControls();
+                renderAll();
+                showToast(`Импортировано задач: ${state.tasks.length}`, 'success');
+              } else {
+                showToast('Неверный формат файла бэкапа', 'error');
+              }
+            } catch (err) {
+              showToast('Ошибка чтения JSON-файла', 'error');
+            }
+          };
+          reader.readAsText(file);
+          e.target.value = '';
+        });
+
+        document.getElementById('btnLoadDemo').addEventListener('click', () => {
+          openConfirm('Загрузить демо-данные?', 'Текущий список будет заменён примерами (2 активных и 3 спящих дедлайна).', () => {
+            state.tasks = createDemoTasks();
+            state.simOffsetDays = 0;
+            saveState();
+            renderAll();
+            showToast('Демо-дедлайны загружены', 'success');
+          });
+        });
+
+        document.getElementById('btnClearAll').addEventListener('click', () => {
+          openConfirm('Очистить все дедлайны?', 'Все активные, спящие и сданные задачи будут удалены.', () => {
+            state.tasks = [];
+            saveState();
+            renderAll();
+            showToast('Список полностью очищен', 'info');
+          });
+        });
+      }
+
+      function syncSettingsControls() {
+        document.getElementById('settingDefaultHorizon').value = String(state.settings.defaultRevealDays || 7);
+        document.getElementById('settingEndOfDay').value = String(state.settings.endOfDayHour || 24);
+      }
+
+      // ==================== INIT ====================
+      function init() {
+        const saved = safeGetStorage();
+        if (saved && Array.isArray(saved.tasks)) {
+          state.tasks = saved.tasks;
+          if (saved.settings) state.settings = { ...state.settings, ...saved.settings };
+        } else {
+          state.tasks = createDemoTasks();
+          saveState();
+        }
+
+        applyTheme();
+        syncSettingsControls();
+        bindEvents();
+        switchTab('focus', true);
+
+        setInterval(updateLiveTimers, 1000);
+      }
+
+      window.addEventListener('DOMContentLoaded', init);
+      if ('serviceWorker' in navigator) {
+        window.addEventListener('load', () => {
+          navigator.serviceWorker.register('./sw.js').catch(() => {});
+        });
+      }
+    })();
+  </script>
+</body>
+</html>
